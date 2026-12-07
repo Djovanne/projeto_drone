@@ -1,0 +1,2 @@
+{"timestamp": 1796605718.256594, "event_type": "SAFETY_COMM_LOST", "severity": "CRITICAL", "state": "INIT", "message": "Watchdog disparado: sem telemetria há 0.523 s (limite 0.50 s).", "details": {}}
+{"timestamp": 1796606085.1813624, "event_type": "SAFETY_COMM_LOST", "severity": "CRITICAL", "state": "INIT", "message": "Watchdog disparado: sem telemetria há 0.545 s (limite 0.50 s).", "details": {}}

@@ -1,0 +1,7 @@
+{
+  "side_m": 1.5,
+  "altitude_m": 1.8,
+  "position_noise_m": 0.02,
+  "velocity_noise_m_s": 0.02,
+  "seed": 1
+}
