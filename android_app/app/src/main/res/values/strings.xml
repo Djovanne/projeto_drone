@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">PSI3442 Drone Bridge</string>
+    <string name="subtitle_bridge">DJI Mini 4 Pro — Ponte TCP / MSDK V5</string>
+    <string name="section_status">Status do Sistema</string>
+    <string name="label_sdk_status">SDK DJI:</string>
+    <string name="label_drone_status">Drone:</string>
+    <string name="label_tcp_status">TCP / Watchdog:</string>
+    <string name="label_telemetry_summary">Telemetria:</string>
+    <string name="section_connection">Conexão com Estação PC (TCP)</string>
+    <string name="hint_pc_ip">IP do PC (ex.: 192.168.137.1)</string>
+    <string name="hint_pc_port">Porta TCP</string>
+    <string name="default_pc_ip">192.168.137.1</string>
+    <string name="default_pc_port">5000</string>
+    <string name="btn_connect">Conectar ao PC</string>
+    <string name="btn_disconnect">Desconectar</string>
+    <string name="btn_emergency_local">EMERGÊNCIA LOCAL — HOVER IMEDIATO</string>
+    <string name="section_logs">Log de Eventos</string>
+    <string name="status_disconnected">Desconectado</string>
+    <string name="status_initializing">Inicializando…</string>
+</resources>

@@ -1,0 +1,47 @@
+# =============================================================================
+# Projeto 1 — Voo Quadrado de Familiarização (Requisitos P01–P06, T01)
+# Referencial local: origem no ponto inicial, x/y no plano do piso, z para cima.
+# =============================================================================
+
+mission_type: square_flight
+name: "Projeto 1 - Voo Quadrado de Familiarização"
+
+# P01 / T01: Decolagem até 1,80 m ± 0,10 m (piso até face inferior da aeronave)
+takeoff_altitude_m: 1.80
+altitude_tolerance_m: 0.10
+
+# P02 / P03: Quadrado de 1,50 m × 1,50 m a 1,80 m com 4 permanências contínuas de 60 s
+# Sequência: A -> B -> C -> D -> retorno a A (sem segunda espera de 60 s em A)
+square_side_m: 1.50
+hold_duration_s: 60.0
+
+waypoints:
+  - name: "A"
+    position: [0.0, 0.0, 1.80]
+  - name: "B"
+    position: [1.50, 0.0, 1.80]
+  - name: "C"
+    position: [1.50, 1.50, 1.80]
+  - name: "D"
+    position: [0.0, 1.50, 1.80]
+
+# P04: Retorno ao ponto inicial A e pouso suave
+return_point: [0.0, 0.0, 1.80]
+hold_on_return: false
+
+# T01: Critérios de aceitação no vértice e voo pairado
+# Se sair de qualquer critério durante a permanência, a contagem de 60 s reinicia.
+xy_tolerance_m: 0.30          # ± 0,30 m no plano horizontal
+hover_max_vxy_mps: 0.20       # Velocidade horizontal <= 0,20 m/s
+hover_max_vz_mps: 0.10        # Velocidade vertical <= 0,10 m/s
+
+# Transição de afastamento (RETREAT), recuperação e pouso suave
+retreat_distance_m: 0.50      # [CALIBRAR] Distância de referência ao deixar o vértice
+soft_landing_max_vz_mps: 0.50 # P04 / T01: velocidade vertical no toque <= 0,50 m/s
+wait_recovery_timeout_s: 5.0  # Tempo máximo em WAIT_RECOVERY antes de reorientar busca
+
+# Ganhos do controlador proporcional de posição
+control:
+  kp_xy: 0.80                 # [CALIBRAR] Ganho proporcional horizontal (1/s)
+  kp_z: 0.80                  # [CALIBRAR] Ganho proporcional vertical (1/s)
+  kp_yaw: 1.00                # [CALIBRAR] Ganho proporcional de guinada (1/s)

@@ -1,0 +1,53 @@
+# =============================================================================
+# Configuração global do sistema de controle e supervisão — DJI Mini 4 Pro
+# Todas as grandezas seguem o Sistema Internacional (m, m/s, s, rad/s).
+# =============================================================================
+
+# Backend de execução: "simulation" (offline) ou "dji_android" (voo real via TCP/Wi-Fi)
+backend: simulation
+
+# Frequência da malha principal (percepção, estimação, FSM, controle, supervisor e log)
+loop_hz: 10.0
+
+# Ponte de rede PC (Servidor TCP) <-> Aplicativo Android (Cliente TCP / Mobile SDK v5)
+network:
+  host: "0.0.0.0"            # Escuta em todas as interfaces locais (Hotspot Wi-Fi)
+  port: 5000                 # Porta TCP única multiplexada (cabeçalho binário 9 bytes)
+  watchdog_timeout_s: 0.5    # Timeout de comunicação/telemetria antes de acionar falha crítica
+  connect_timeout_s: 5.0     # Tempo máximo de espera por handshake inicial
+  heartbeat_interval_s: 0.15 # Intervalo de envio de heartbeat PC -> Android (< watchdog_timeout_s)
+  frame_width: 640           # Largura esperada do frame JPEG (calibrar conforme stream real)
+  frame_height: 360          # Altura esperada do frame JPEG
+
+# Supervisão de segurança (SafetySupervisor)
+# Valores iniciais conservadores — CALIBRAR conforme medições da sala e ensaios em voo real
+safety:
+  safe_volume:
+    x_min_m: -2.5            # [CALIBRAR] Limite físico da sala em -X (m)
+    x_max_m: 2.5             # [CALIBRAR] Limite físico da sala em +X (m)
+    y_min_m: -2.5            # [CALIBRAR] Limite físico da sala em -Y (m)
+    y_max_m: 2.5             # [CALIBRAR] Limite físico da sala em +Y (m)
+    z_min_m: 0.0             # Piso da sala (m)
+    z_max_m: 2.5             # [CALIBRAR] Altura máxima segura (teto da sala) (m)
+    obstacle_margin_m: 0.5   # [CALIBRAR] Margem mínima em relação a paredes/obstáculos (R06)
+
+  min_battery_pct: 20.0               # Nível crítico de bateria -> pouso suave automático no lugar
+  warning_battery_pct: 30.0           # Nível de alerta no painel e logs
+  max_mission_time_s: 600.0           # Tempo máximo global de missão (10 min)
+  telemetry_timeout_s: 0.5            # Idade máxima aceita para amostra de telemetria
+  max_vxy_mps: 0.45                   # [CALIBRAR] Velocidade horizontal máxima de cruzeiro (m/s)
+  max_vz_mps: 0.30                    # [CALIBRAR] Velocidade vertical máxima de subida/descida (m/s)
+  approach_max_vxy_mps: 0.15          # [CALIBRAR] Velocidade horizontal reduzida na aproximação final
+  approach_max_vz_mps: 0.15           # [CALIBRAR] Velocidade vertical reduzida na aproximação final
+  max_yaw_rate_radps: 0.60            # [CALIBRAR] Taxa angular máxima de guinada (rad/s)
+  max_accel_mps2: 0.50                # [CALIBRAR] Limite de aceleração para suavização de comandos
+  wait_recovery_timeout_s: 5.0        # Timeout do estado WAIT_RECOVERY antes de retornar à busca
+  soft_landing_max_vz_mps: 0.50       # Critério P04/T01: velocidade vertical no toque <= 0,5 m/s
+  auto_land_on_critical_failure: true # Em bateria crítica / perda de comm, pousa suavemente no lugar
+
+# Registro não bloqueante de telemetria (CSV) e eventos estruturados
+logging:
+  output_dir: "logs"
+  level: "INFO"
+  csv_flush_interval_s: 1.0
+  save_frames: false

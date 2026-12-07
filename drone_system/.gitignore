@@ -1,0 +1,30 @@
+# Python / ambientes virtuais e caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Build PyInstaller e executáveis pesados (regerar com `pyinstaller EstacaoDrone.spec`)
+build/
+dist/
+release/
+*.exe
+
+# Logs, telemetria gravada e variáveis locais
+.env
+.env.*
+*.log
+logs/
+*.csv
+*.jsonl
+
+# IDEs / SO
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

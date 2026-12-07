@@ -1,0 +1,7 @@
+nome do pacote com a interface DJI do drone (para Android Studio)
+
+Package Name
+br.usp.poli.psi3442.djibridge
+
+App Key
+707bcaf3a9fbf0e59cce24fb

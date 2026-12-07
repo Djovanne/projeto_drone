@@ -1,0 +1,69 @@
+# =============================================================================
+# .gitignore global — Projeto PSI3442 (Estação Python PC + App Android DJI)
+# Mantém todo o código-fonte, YAMLs de configuração, testes, docs e Gradle Wrapper.
+# Ignora ambientes virtuais, caches, logs, binários pesados (.exe/.apk) e configs locais.
+# =============================================================================
+
+# --- Sistema Operacional / IDEs ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+*.iml
+
+# --- Python / Estação PC (drone_system) ---
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Artefatos de build PyInstaller e executáveis pesados (>100 MB no GitHub)
+drone_system/build/
+drone_system/dist/
+drone_system/release/
+*.exe
+
+# Logs e saídas de voo/simulação
+drone_system/logs/
+logs/
+*.log
+*.csv
+*.jsonl
+.env
+.env.*
+
+# --- Android Studio / Gradle (android_app) ---
+android_app/.gradle/
+android_app/.kotlin/
+android_app/build/
+android_app/app/build/
+android_app/captures/
+android_app/.externalNativeBuild/
+android_app/.cxx/
+android_app/local.properties
+local.properties
+
+# Binários Android e assinaturas locais
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.jks
+*.keystore
+
+# Arquivos temporários locais
+*.tmp
+*.bak

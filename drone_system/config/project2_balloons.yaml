@@ -1,0 +1,77 @@
+# =============================================================================
+# Projeto 2 — Busca e Aproximação de Balões (Requisitos R01–R09)
+# Cores, diâmetro e calibração ótica configurados exclusivamente via YAML (R01).
+# =============================================================================
+
+mission_type: balloon_search
+name: "Projeto 2 - Busca e Aproximação de Balões"
+
+# Decolagem e altura nominal de busca
+takeoff_altitude_m: 1.80
+altitude_tolerance_m: 0.10
+
+# R04: Permanência contínua de 60 s com 0 < d <= 0,05 m (5 cm até o envelope das hélices)
+hold_duration_s: 60.0
+target_distance_min_m: 0.0
+target_distance_max_m: 0.05
+
+# Recuo seguro após confirmação do alvo, recuperação e pouso suave
+retreat_distance_m: 0.50      # [CALIBRAR] Recuo após 60 s antes de buscar próximo alvo
+soft_landing_max_vz_mps: 0.50 # P04: velocidade vertical no toque <= 0,50 m/s
+wait_recovery_timeout_s: 5.0  # Tempo máximo em WAIT_RECOVERY antes de voltar à busca
+
+# R01 / R02: Cores-alvo (aproximar) e cores não-alvo (classificar e ignorar)
+target_colors:
+  - "red"
+  - "blue"
+
+non_target_colors:
+  - "green"
+  - "yellow"
+
+# Limiares HSV no padrão OpenCV: H ∈ [0, 179], S ∈ [0, 255], V ∈ [0, 255]
+# [CALIBRAR] Ajustar conforme iluminação real da sala de testes
+color_hsv_ranges:
+  red:
+    - [[0, 120, 70], [10, 255, 255]]
+    - [[170, 120, 70], [179, 255, 255]]
+  blue:
+    - [[100, 120, 70], [130, 255, 255]]
+  green:
+    - [[40, 70, 70], [85, 255, 255]]
+  yellow:
+    - [[20, 100, 100], [35, 255, 255]]
+
+# Parâmetros de percepção OpenCV (R02)
+perception:
+  min_radius_px: 8            # Raio mínimo em pixels para aceitar círculo mínimo
+  min_contour_area_px: 150.0  # Área mínima do contorno em pixels²
+  morph_kernel_size: 5        # Tamanho ímpar do kernel morfológico (abertura/fechamento)
+  border_margin_px: 6         # Margem da borda do frame para detectar toque/saturação visual
+  close_range_area_ratio: 0.35 # [CALIBRAR] Fração de área na ROI para fallback próximo de 5 cm
+
+# Parâmetros de estimação de distância aparente Z = f * D / (2 * r) (R05)
+estimation:
+  balloon_diameter_m: 0.25             # [CALIBRAR] Diâmetro real do balão inflado (m)
+  balloon_diameter_uncertainty_m: 0.01 # [CALIBRAR] Incerteza do diâmetro (m)
+  focal_length_px: 520.0               # [CALIBRAR] Distância focal calibrada para 640x360 (px)
+  camera_to_prop_offset_m: 0.15        # [CALIBRAR] Distância da câmera à frente das hélices (m)
+  radius_uncertainty_px: 2.0           # [CALIBRAR] Incerteza de medição do raio em pixels
+  moving_average_window: 5             # Janela da média móvel para suavização da estimativa
+
+# Estratégia de busca quando nenhum balão-alvo está visível
+search:
+  yaw_step_radps: 0.35                 # [CALIBRAR] Velocidade angular de varredura (rad/s)
+  full_scan_timeout_s: 25.0            # Tempo de uma varredura completa (~360°)
+  max_search_cycles_without_target: 1  # Ciclos sem alvo antes de encerrar e ir para RETURN
+  min_confirmation_frames: 3           # Frames consecutivos para confirmar detecção de alvo
+  completed_target_exclusion_radius_m: 0.60 # Raio para não re-selecionar balão já concluído
+
+# Controlador de aproximação visual (velocidade reduzida perto do balão)
+control:
+  kp_forward: 0.60                     # [CALIBRAR] Ganho proporcional de avanço (distância)
+  kp_lateral: 0.50                     # [CALIBRAR] Ganho proporcional de centralização lateral
+  kp_vertical: 0.60                    # [CALIBRAR] Ganho proporcional de centralização vertical
+  kp_yaw: 0.80                         # [CALIBRAR] Ganho proporcional de alinhamento de guinada
+  approach_slowdown_distance_m: 0.40   # Distância a partir da qual limita a velocidade final
+  approach_max_vxy_mps: 0.15           # Velocidade horizontal máxima na aproximação final (m/s)
