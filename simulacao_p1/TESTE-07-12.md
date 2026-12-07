@@ -7,16 +7,13 @@ números reais que faltam para fechar o T01.
 
 | Plano | App | Notebook | No notebook |
 |---|---|---|---|
-| A | djibridge, com o APK que já está no grupo | o do Giovanni, que já recebe o celular | a estação, e o `teste_ponte.py` para as medidas |
-| B | ponte-dji-g08, o app reserva do Hugo | qualquer um | `python teste_ponte.py --app ponte --ip <IP da tela> ler` |
-| C | exemplo da DJI | nenhum | seção no fim |
+| A | o app do grupo (`android_app/`), com o APK que já está no grupo | um que já recebe o celular, como o que rodou a estação em 06/12 | a estação, e o `teste_ponte.py` para as medidas |
+| B | exemplo da DJI | nenhum | seção no fim |
 
-No djibridge quem conecta é o celular, e o notebook do Hugo não recebe essa conexão: o firewall do Windows bloqueia o
-Python, e o mesmo vale para o `EstacaoDrone.exe`, porque liberar pede administrador. Por isso o plano A roda no
-notebook do Giovanni, que já testou a estação com o app em 06/12. A estação e o `teste_ponte.py` usam a mesma porta
-5000, então um de cada vez: fechar um antes de abrir o outro. O `teste_ponte.py` só precisa de Python 3 e da pasta
-`simulacao_p1/`, sem biblioteca extra. O plano B roda em qualquer notebook, porque nele quem conecta é o notebook, mas
-depende da App Key no secret e do APK compilado (README do repositório ReisHugo123/psi3442-p2-grupo08, onde ele fica).
+Quem conecta é o celular, então o Windows do notebook tem que deixar o Python e o `EstacaoDrone.exe` receberem
+conexão, e liberar pede administrador. Por isso o plano A roda no notebook que já recebeu o celular em 06/12. A
+estação e o `teste_ponte.py` usam a mesma porta 5000, então um de cada vez: fechar um antes de abrir o outro. O
+`teste_ponte.py` só precisa de Python 3 e da pasta `simulacao_p1/`, sem biblioteca extra.
 
 ## Antes da aula
 
@@ -47,9 +44,9 @@ depende da App Key no secret e do APK compilado (README do repositório ReisHugo
 7. Anotar tudo com a hora, porque vira evidência de teste sem missão no relatório. Os logs do `pairar` ficam em
    `voos/`.
 
-## Plano C: o exemplo da DJI
+## Plano B: o exemplo da DJI
 
-Para não perder a aula se nenhum dos dois apps funcionar: o app de exemplo da DJI lê os mesmos valores na tela
+Para não perder a aula se o app não funcionar: o app de exemplo da DJI lê os mesmos valores na tela
 *Key Values* e tem uma tela de virtual stick. Ele precisa de outra App Key, cadastrada com o pacote
 `com.dji.sampleV5.aircraft`, e de compilar `SampleCode-V5/android-sdk-v5-as` do repositório
 github.com/dji-sdk/Mobile-SDK-Android-V5 (versão 5.21.0) no Android Studio, com a chave em `AIRCRAFT_API_KEY` no
