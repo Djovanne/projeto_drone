@@ -1,6 +1,6 @@
 """Notebook side of the bridge to the DJI Mini 4 Pro: the client of the Android app and the drone the mission flies.
 
-The reserve app ponte-dji-g08 (repository ReisHugo123/psi3442-p2-grupo08) listens on TCP port 8765 and both sides send one JSON object per line (message list in the
+With --app ponte, the app listens on TCP port 8765 and both sides send one JSON object per line (message list in the
 repository README). Nothing here talks to DJI directly. The app does, and it enforces the speed limits, the ceiling
 and the stick watchdog whatever this side sends.
 

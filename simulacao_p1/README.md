@@ -93,9 +93,6 @@ Com o djibridge, que é o padrão, o notebook espera o celular na porta 5000:
     python teste_ponte.py pairar
     python voo_real.py
 
-Com o app reserva ponte-dji-g08, que fica no repositório ReisHugo123/psi3442-p2-grupo08, cada comando leva `--app ponte --ip <IP do celular>`, por exemplo
-`python voo_real.py --app ponte --ip <IP do celular>`.
-
 A ordem importa: a missão só voa depois de o teste de eixos dar EIXOS OK e de o `pairar` medir o ruído da altura e
 da velocidade vertical, que é o número que decide se o T01 fecha sem filtro (seção do ruído acima). O `pairar` e o
 `voo_real.py` gravam o log em `voos/`, no mesmo formato da simulação, então o `plot_trajectory.py` serve para os dois.
@@ -110,10 +107,10 @@ O que muda no drone de verdade:
 - Bateria abaixo de 20 %, telemetria parada por mais de 1 s ou um valor faltando levam ao FAILSAFE, com pouso no
   lugar.
 - Conexão perdida, telemetria parada por mais de 3 s ou virtual stick desligado pelo piloto encerram a missão sem
-  mandar mais nada, e a mensagem diz o que o piloto faz em cada app. O resumo sai com `final_state` ABORTED e o
+  mandar mais nada, e a mensagem diz o que o piloto faz. O resumo sai com `final_state` ABORTED e o
   motivo.
-- Ctrl+C no notebook desliga o virtual stick no ponte-dji-g08 e liga a emergência no djibridge, em que o drone paira
-  e o app para de aceitar comando. Com o djibridge, o Ctrl+C vem antes da pausa no controle (README da raiz).
+- Ctrl+C no notebook liga a emergência do app, em que o drone paira e o app para de aceitar comando. O Ctrl+C vem
+  antes da pausa no controle (README da raiz).
 
 ## Testando sem o drone
 
@@ -124,10 +121,7 @@ O que muda no drone de verdade:
 O app falso voa o ponto material do simulador em tempo real, virado 30 graus para o leste do norte, então a conversão
 entre os referenciais é exercitada de verdade. Por padrão ele imita o djibridge: conecta no notebook em
 127.0.0.1:5000, tentando de segundo em segundo, e repassa a velocidade sem limite, como o app, então os limites do
-notebook também são exercitados. Com `--protocolo ponte` ele imita o ponte-dji-g08 e espera o notebook na porta 8765:
-
-    python app_falso.py --protocolo ponte
-    python teste_ponte.py --app ponte --ip 127.0.0.1 eixos
+notebook também são exercitados.
 
 Ele lê os eixos do mesmo jeito que a ponte supõe, então não substitui o teste de eixos no drone. Com
 `--eixos trocados` dá para ver o que esse teste mostra quando os eixos estão errados. Como ele fala pelo loopback, os

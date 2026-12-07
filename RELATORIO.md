@@ -108,8 +108,7 @@ só com o RC-N2 e o RC-N3 [2, 3], e a aplicação de missão nunca roda no contr
 O app (`android_app/`) é cliente TCP: o celular conecta na porta 5000 do notebook, manda a telemetria a cada 50 ms e
 quadros da câmera de 640 × 360, no máximo um a cada 100 ms. O protocolo está em
 `drone_system/docs/ANDROID_BRIDGE_PROTOCOL.md`: cabeçalho de 9 bytes com tipo, tamanho e sequência, e conteúdo em
-JSON ou JPEG. O Hugo fez em paralelo outro app de ponte, o ponte-dji-g08, que ficou como reserva no repositório
-ReisHugo123/psi3442-p2-grupo08, e a `simulacao_p1/` sabe falar com os dois.
+JSON ou JPEG.
 
 Correspondência entre a interface do app e as APIs oficiais do Mobile SDK v5, conferida em
 `android_app/app/src/main/java/br/usp/poli/psi3442/djibridge/dji/DjiDroneController.kt`:
@@ -222,8 +221,8 @@ passou a segurar o Wi-Fi e a mandar a telemetria a 20 Hz. A idade alta vinha do 
 notebook, e a estação passou a medir a idade pela hora de chegada (os dois `LOG_IA.md`). ⚠ Repetir com a versão
 corrigida.
 
-**Testes automáticos da estação, 07/12.** Os 51 testes de `drone_system/tests/` passaram, em 22,7 s, segundo a
-rodada do Giovanni. São 12 arquivos: protocolo binário, ponte TCP com o Android (inclusive o relógio do celular
+**Testes automáticos da estação, 07/12.** Os 51 testes de `drone_system/tests/` passaram, em 22,7 s. São 12
+arquivos: protocolo binário, ponte TCP com o Android (inclusive o relógio do celular
 atrasado), leitura das configurações, controladores, simulador, interface gráfica sem tela, integração dos dois
 projetos, percepção e distância, supervisor de segurança, máquina de estados e registro da telemetria.
 
@@ -326,10 +325,6 @@ O preço da escolha é o salto de Wi-Fi. Ele soma atraso aos cerca de 120 ms do 
 a mais, a perda do socket, tratada com watchdogs nas duas pontas (seção 4.1). No P1 o atraso pouco importa, e no P2 ele
 limita a velocidade final de aproximação.
 
-Por fim, o grupo acabou fazendo dois apps de ponte em paralelo. O trabalho repetido teve um uso: o voo deixou de
-depender de um único app e de uma única chave da DJI, que era o primeiro risco da entrega de 27/11. O app do Giovanni
-ficou como o da entrega, porque já roda com a estação, e o do Hugo ficou de reserva.
-
 ## 10. Limitações
 
 - A posição vem de velocidade integrada e acumula erro com o tempo. Os erros dos logs de voo são medidos contra essa
@@ -359,17 +354,17 @@ ficou como o da entrega, porque já roda com a estação, e o do Hugo ficou de r
 O grupo usou IA. A lógica do projeto é do grupo: a arquitetura em duas camadas, a máquina de estados, as
 tolerâncias do T01 e a divisão das funções saíram das nossas discussões e da entrega de 27/11.
 
-- **Estação e app (Giovanni):** Google Antigravity, com o modelo Gemini 4 Neon. As intervenções estão em
+- **Estação e app:** Google Antigravity, com o modelo Gemini 4 Neon. As intervenções estão em
   `drone_system/LOG_IA.md` e `android_app/LOG_IA.md`, com o diagnóstico de bancada e o que mudou em cada arquivo.
-- **Modelo, simulação do P1 e relatório (Hugo):** assistente Claude, da Anthropic (modelo Claude Opus 5.5, pelo Claude
+- **Modelo, simulação do P1 e relatório:** assistente Claude, da Anthropic (modelo Claude Opus 5.5, pelo Claude
   Code), de outubro a 07/12/2026, na tabela a seguir.
-- ⚠ Matheus: o que usou na simulação de 04/12, se usou.
+- ⚠ A primeira versão da simulação, de 04/12: confirmar se usou IA e qual.
 
 | Pedido do grupo (resumido) | O que a IA produziu | O que o grupo conferiu ou corrigiu |
 |---|---|---|
 | passar para SysML 2.0 os requisitos, os níveis 0 e 1 e a máquina de estados que desenhamos | o modelo e os scripts que montam as vistas no SysON | importação sem avisos, portas e fluxos conferidos por script, e o Retorno tirado de dentro de "Missão ativa" para o SysON desenhar a transição (detalhes na entrega de 27/11) |
 | revisar a simulação do P1 que escrevemos e completá-la com falhas | a classe `SimulatedDrone`, atraso, ruído com semente, empurrões, FAILSAFE e o resumo em JSON | a revisão contra o P02 achou o lado de 1,8 m no config, com a validação aceitando de 1,5 a 1,8 m, e fixamos 1,50 m, com a validação recusando qualquer outro lado ou altura |
-| fazer a missão do P1 voar também com o app do Giovanni | `ponte_djibridge.py` e o app falso | vimos que o app não limita velocidade e religa o virtual stick a cada comando, então os limites foram para o notebook e a parada passou a ser no notebook antes da pausa. A leitura do protocolo foi conferida depois no código e na documentação do app |
+| fazer a missão do P1 voar com o app de ponte | `ponte_djibridge.py` e o app falso | vimos que o app não limita velocidade e religa o virtual stick a cada comando, então os limites foram para o notebook e a parada passou a ser no notebook antes da pausa. A leitura do protocolo foi conferida depois no código e na documentação do app |
 | conferir os logs antes de usá-los como evidência | o rótulo do ambiente pelo endereço do app e o formato do log do `pairar` | os testes contra o app falso saíam marcados como voo real e o log do `pairar` não abria no gráfico, e os dois foram corrigidos antes de qualquer voo |
 | redigir o relatório a partir da entrega de 27/11, do enunciado, do código e dos resultados | este texto e as tabelas | ⚠ revisão do grupo. Os números do drone vieram da ficha oficial da DJI [1], e os resultados, dos logs |
 
