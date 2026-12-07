@@ -1,0 +1,2 @@
+{"timestamp": 1796603973.1020002, "event_type": "SAFETY_COMM_LOST", "severity": "CRITICAL", "state": "INIT", "message": "Conexão TCP com app Android perdida (client_closed_connection).", "details": {}}
+{"timestamp": 1796603991.3069854, "event_type": "SAFETY_COMM_LOST", "severity": "CRITICAL", "state": "INIT", "message": "Conexão TCP com app Android perdida (client_closed_connection).", "details": {}}

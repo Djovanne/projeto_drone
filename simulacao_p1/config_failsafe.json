@@ -1,0 +1,5 @@
+{
+  "side_m": 1.5,
+  "altitude_m": 1.8,
+  "disturbances": [{"t_s": 100.0, "dx_m": 0.8}]
+}

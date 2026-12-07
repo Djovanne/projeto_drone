@@ -1,0 +1,68 @@
+{
+  "environment": "simulation",
+  "time_scale": "simulated clock, dt = 0.10 s",
+  "final_state": "DONE",
+  "mission_time_s": 299.5,
+  "max_altitude_error_m": 0.064,
+  "max_track_error_m": 0.0,
+  "closing_error_m": 0.0,
+  "touchdown_speed_m_s": 0.025,
+  "vertices": [
+    {
+      "vertex": "A",
+      "reached_s": 6.5,
+      "resets": 0,
+      "completed_s": 66.5
+    },
+    {
+      "vertex": "B",
+      "reached_s": 70.1,
+      "resets": 1,
+      "completed_s": 161.1
+    },
+    {
+      "vertex": "C",
+      "reached_s": 164.7,
+      "resets": 0,
+      "completed_s": 224.7
+    },
+    {
+      "vertex": "D",
+      "reached_s": 228.3,
+      "resets": 0,
+      "completed_s": 288.3
+    }
+  ],
+  "criteria_met": {
+    "altitude_within_tolerance": true,
+    "hold_60s_at_all_vertices": true,
+    "soft_touchdown": true,
+    "no_failsafe": true
+  },
+  "config": {
+    "side_m": 1.5,
+    "altitude_m": 1.8,
+    "hold_s": 60.0,
+    "loop_hz": 10.0,
+    "position_tolerance_m": 0.3,
+    "altitude_tolerance_m": 0.1,
+    "hover_horizontal_speed_m_s": 0.2,
+    "hover_vertical_speed_m_s": 0.1,
+    "touchdown_speed_limit_m_s": 0.5,
+    "max_horizontal_speed_m_s": 0.45,
+    "max_vertical_speed_m_s": 0.3,
+    "horizontal_accel_m_s2": 0.8,
+    "vertical_accel_m_s2": 0.6,
+    "latency_s": 0.12,
+    "position_noise_m": 0.0,
+    "velocity_noise_m_s": 0.0,
+    "seed": 1,
+    "disturbances": [
+      {
+        "t_s": 100.0,
+        "dx_m": 0.4
+      }
+    ],
+    "max_simulation_s": 1200.0
+  }
+}
