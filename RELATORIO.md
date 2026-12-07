@@ -127,8 +127,8 @@ Correspondência entre a interface do app e as APIs oficiais do Mobile SDK v5, c
 | pausa do piloto | `setVirtualStickStateListener` | o app marca o virtual stick como desligado, e o próximo `velocity` religa (seção 4.1) |
 
 **APIs exercitadas com o drone:** ⚠ nenhuma até 07/12. **Testes sem aeronave:** a estação com o app no celular e sem
-o drone (06/12), a `simulacao_p1/` contra o app falso (07/12) e os testes automáticos da estação em
-`drone_system/tests/` ⚠ (rodar e registrar o resultado), na seção 7.2. **Mocks:** o simulador da estação
+o drone (06/12), a `simulacao_p1/` contra o app falso (07/12) e os 51 testes automáticos da estação em
+`drone_system/tests/`, todos aprovados, na seção 7.2. **Mocks:** o simulador da estação
 (`drone/simulator`), o cliente Android falso dela (`communication/mock_android_client.py`), o `SimulatedDrone` e o
 app falso da `simulacao_p1/`. **Ainda não validado:** tudo que passa pela aeronave, a começar pelos eixos do virtual
 stick (a convenção roll para norte e pitch para leste vem da referência da DJI, e `teste_ponte.py eixos` confere em
@@ -221,6 +221,11 @@ teste e foram corrigidas no mesmo dia. A falta de telemetria vinha da economia d
 passou a segurar o Wi-Fi e a mandar a telemetria a 20 Hz. A idade alta vinha do relógio do celular, 0,73 s atrás do
 notebook, e a estação passou a medir a idade pela hora de chegada (os dois `LOG_IA.md`). ⚠ Repetir com a versão
 corrigida.
+
+**Testes automáticos da estação, 07/12.** Os 51 testes de `drone_system/tests/` passaram, em 22,7 s, segundo a
+rodada do Giovanni. São 12 arquivos: protocolo binário, ponte TCP com o Android (inclusive o relógio do celular
+atrasado), leitura das configurações, controladores, simulador, interface gráfica sem tela, integração dos dois
+projetos, percepção e distância, supervisor de segurança, máquina de estados e registro da telemetria.
 
 **`simulacao_p1/` contra o app falso, 07/12.** O app falso imita o protocolo do app e voa o ponto material da
 simulação em tempo real, virado 30 graus do norte. Ele exercita o protocolo, a conversão de referenciais e as
@@ -354,8 +359,8 @@ ficou como o da entrega, porque já roda com a estação, e o do Hugo ficou de r
 O grupo usou IA. A lógica do projeto é do grupo: a arquitetura em duas camadas, a máquina de estados, as
 tolerâncias do T01 e a divisão das funções saíram das nossas discussões e da entrega de 27/11.
 
-- **Estação e app (Giovanni):** as intervenções estão em `drone_system/LOG_IA.md` e `android_app/LOG_IA.md`, com o
-  diagnóstico de bancada e o que mudou em cada arquivo. ⚠ Falta a ferramenta e a versão usadas.
+- **Estação e app (Giovanni):** Google Antigravity, com o modelo Gemini 4 Neon. As intervenções estão em
+  `drone_system/LOG_IA.md` e `android_app/LOG_IA.md`, com o diagnóstico de bancada e o que mudou em cada arquivo.
 - **Modelo, simulação do P1 e relatório (Hugo):** assistente Claude, da Anthropic (modelo Claude Opus 5.5, pelo Claude
   Code), de outubro a 07/12/2026, na tabela a seguir.
 - ⚠ Matheus: o que usou na simulação de 04/12, se usou.
@@ -369,7 +374,7 @@ tolerâncias do T01 e a divisão das funções saíram das nossas discussões e 
 | redigir o relatório a partir da entrega de 27/11, do enunciado, do código e dos resultados | este texto e as tabelas | ⚠ revisão do grupo. Os números do drone vieram da ficha oficial da DJI [1], e os resultados, dos logs |
 
 A consistência foi conferida assim: o modelo importa no SysON sem avisos e passa no script de portas e fluxos, a
-estação tem a suíte de testes de `drone_system/tests/`, a `simulacao_p1/` passou pelo roteiro da seção 7.2 contra o
+estação passa nos 51 testes de `drone_system/tests/`, a `simulacao_p1/` passou pelo roteiro da seção 7.2 contra o
 app falso, e a simulação foi refeita depois de cada mudança na missão. O que só o drone confirma está marcado com ⚠.
 
 ## 13. Referências
