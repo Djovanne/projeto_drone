@@ -41,7 +41,7 @@ projeto do SysON exportado em `modelo/grupo08-p2-syson.zip` e as vistas em PNG. 
 R01 a R09 e o T01 das tolerâncias), o nível 0 de contexto, o nível 1 com as funções alocadas e os estados da missão.
 O sistema de interesse é a estação do operador, a aplicação de missão e o drone, e ficam fora o operador, o ambiente
 físico e o simulador. A borda do nível 1 tem exatamente os sete fluxos que cruzam a fronteira no nível 0, como mostram
-as figuras 1 e 2 a seguir. ⚠ Falta levar ao modelo o nível n da seção 3.2 e o app de ponte.
+as figuras 1 e 2. ⚠ Falta levar ao modelo o nível n da seção 3.2 e o app de ponte.
 
 ![Figura 1. Nível 0: o sistema de interesse (estação, aplicação e drone) e o que está fora dele](modelo/grupo08-nivel0-contexto.png)
 
@@ -71,7 +71,7 @@ aproximação final ao balão.
 ### 3.3 Estados
 
 A máquina de estados é a do modelo, a mesma nos dois projetos, e só muda o que se busca: um vértice fixo no Projeto 1
-e um balão a encontrar no Projeto 2 (figura 3, a seguir). Na estação ela está em `drone_system/states/`, com um
+e um balão a encontrar no Projeto 2 (figura 3). Na estação ela está em `drone_system/states/`, com um
 estado do código para cada estado do modelo.
 
 | Estado no modelo | Estação | `simulacao_p1/` |
