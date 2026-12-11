@@ -49,7 +49,8 @@ def test_load_official_project1_app_config() -> None:
 
     assert app_cfg.system.backend is BackendType.SIMULATION
     assert app_cfg.system.loop_hz == pytest.approx(10.0)
-    assert app_cfg.system.network.watchdog_timeout_s == pytest.approx(0.5)
+    assert app_cfg.system.network.watchdog_timeout_s == pytest.approx(1.0)
+    assert app_cfg.system.network.heartbeat_interval_s == pytest.approx(0.50)
     assert app_cfg.system.safety.min_battery_pct == pytest.approx(20.0)
     assert app_cfg.system.safety.max_mission_time_s == pytest.approx(600.0)
     assert app_cfg.system.safety.max_vxy_mps == pytest.approx(0.45)

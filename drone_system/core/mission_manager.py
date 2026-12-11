@@ -110,9 +110,11 @@ class MissionManager:
         self._last_safety_status: Optional[SafetyStatus] = None
         self._recent_events: deque[str] = deque(maxlen=50)
 
-        # Liga watchdog de comunicação diretamente ao SafetySupervisor -> MissionManager
+        # Liga watchdog de comunicação e override manual diretamente ao SafetySupervisor -> MissionManager
         self._safety.set_critical_failure_callback(self._on_safety_critical_failure)
         self._drone.set_watchdog_callback(self._safety.notify_comm_failure)
+        if hasattr(self._drone, "set_manual_override_callback"):
+            self._drone.set_manual_override_callback(self._safety.notify_manual_override)
 
     # ------------------------------------------------------------------
     # Propriedades de leitura
@@ -160,7 +162,19 @@ class MissionManager:
                 )
                 return False
 
+            latest_tel = self._drone.get_telemetry()
+            if latest_tel is not None and latest_tel.manual_override:
+                self._record_event(
+                    "START_REJECTED",
+                    "Início negado: trava de Pause/override físico no RC-N2 ativa no app Android (rearme primeiro).",
+                    severity="WARNING",
+                )
+                return False
+
             self._safety.clear_comm_failure()
+            self._safety.clear_manual_override()
+            if hasattr(self._drone, "clear_manual_override"):
+                self._drone.clear_manual_override()
             self._strategy.reset()
             self._takeoff_command_sent = False
             self._landing_command_sent = False
@@ -193,10 +207,12 @@ class MissionManager:
     ) -> None:
         """Parada imediata de 1 clique: `emergency_hover()`, encerra missão e vai para `EMERGENCY_ABORT`."""
         with self._lock:
-            self._drone.emergency_hover(reason=reason)
+            # Em override manual/Pause no RC-N2, o piloto físico já assumiu: não enviar comandos ao drone
+            if failure_reason is not FailureReason.MANUAL_OVERRIDE:
+                self._drone.emergency_hover(reason=reason)
             self._last_command = VelocityCommand.zero()
             self._last_failure_reason = failure_reason
-            self._pending_auto_land = bool(auto_land)
+            self._pending_auto_land = False if failure_reason is FailureReason.MANUAL_OVERRIDE else bool(auto_land)
             self._landing_command_sent = False
 
             if self._fsm.state is not MissionState.EMERGENCY_ABORT:
@@ -257,6 +273,9 @@ class MissionManager:
         with self._lock:
             self._strategy.reset()
             self._safety.clear_comm_failure()
+            self._safety.clear_manual_override()
+            if hasattr(self._drone, "clear_manual_override"):
+                self._drone.clear_manual_override()
             self._takeoff_command_sent = False
             self._landing_command_sent = False
             self._pending_auto_land = False

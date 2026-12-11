@@ -36,11 +36,14 @@ class AndroidBridgeAdapter(DroneInterface):
         network_config: NetworkConfig,
         on_watchdog_timeout: Optional[Callable[[str], None]] = None,
         announce_console: bool = True,
+        on_manual_override: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._network_config = network_config
         self._lock = threading.RLock()
         self._external_watchdog_cb = on_watchdog_timeout
+        self._external_manual_override_cb = on_manual_override
         self._watchdog_tripped = False
+        self._manual_override_latched = False
         self._last_failure_reason: Optional[str] = None
 
         self._server = DroneTCPServer(
@@ -48,6 +51,7 @@ class AndroidBridgeAdapter(DroneInterface):
             on_watchdog_timeout=self._handle_comm_failure,
             on_disconnect=self._handle_comm_failure,
             announce_console=announce_console,
+            on_manual_override=self._handle_manual_override,
         )
 
     # ------------------------------------------------------------------
@@ -69,6 +73,23 @@ class AndroidBridgeAdapter(DroneInterface):
         """Indica se o watchdog de comunicação disparou na sessão atual."""
         with self._lock:
             return self._watchdog_tripped
+
+    @property
+    def manual_override_latched(self) -> bool:
+        """Indica se houve override/Pause físico no controle RC-N2."""
+        with self._lock:
+            tel = self._server.get_telemetry()
+            return self._manual_override_latched or (tel is not None and tel.manual_override)
+
+    def clear_manual_override(self) -> None:
+        """Limpa a trava local do adaptador após reset explícito da missão."""
+        with self._lock:
+            self._manual_override_latched = False
+
+    def set_manual_override_callback(self, callback: Optional[Callable[[str], None]]) -> None:
+        """Registra callback acionado imediatamente quando o Android sinaliza override/Pause no RC-N2."""
+        with self._lock:
+            self._external_manual_override_cb = callback
 
     @property
     def last_failure_reason(self) -> Optional[str]:
@@ -93,6 +114,7 @@ class AndroidBridgeAdapter(DroneInterface):
         """Inicia o servidor TCP aguardando o aplicativo Android na rede Wi-Fi."""
         with self._lock:
             self._watchdog_tripped = False
+            self._manual_override_latched = False
             self._last_failure_reason = None
         return self._server.start()
 
@@ -121,6 +143,9 @@ class AndroidBridgeAdapter(DroneInterface):
             self._external_watchdog_cb = callback
 
     def takeoff(self, target_altitude_m: float = 1.80) -> bool:
+        if self.manual_override_latched:
+            logger.warning("takeoff bloqueado: override manual / Pause no RC-N2 ativo.")
+            return False
         if not self.is_communication_healthy():
             logger.warning("takeoff bloqueado: comunicação com app Android indisponível/watchdog.")
             return False
@@ -135,6 +160,9 @@ class AndroidBridgeAdapter(DroneInterface):
         return self._server.send_command(cmd)
 
     def return_to_home(self) -> bool:
+        if self.manual_override_latched:
+            logger.warning("return_to_home bloqueado: override manual / Pause no RC-N2 ativo.")
+            return False
         if not self.is_communication_healthy():
             logger.warning("return_to_home bloqueado: comunicação com app Android indisponível.")
             return False
@@ -148,6 +176,9 @@ class AndroidBridgeAdapter(DroneInterface):
         vz: float,
         yaw_rate: float = 0.0,
     ) -> bool:
+        if self.manual_override_latched:
+            logger.warning("send_velocity_command bloqueado: override manual / Pause no RC-N2 ativo.")
+            return False
         if not self.is_communication_healthy():
             logger.warning(
                 "send_velocity_command bloqueado: watchdog/comunicação não saudável (estado=%s).",
@@ -192,3 +223,19 @@ class AndroidBridgeAdapter(DroneInterface):
                 callback(reason)
             except Exception:
                 logger.exception("Erro ao executar callback externo de watchdog.")
+
+    def _handle_manual_override(self, reason: str) -> None:
+        with self._lock:
+            self._manual_override_latched = True
+            self._last_failure_reason = f"manual_override:{reason}"
+            callback = self._external_manual_override_cb
+
+        logger.error(
+            "AndroidBridgeAdapter recebeu override manual / Pause no RC-N2 (%s) — bloqueando comandos.",
+            reason,
+        )
+        if callback is not None:
+            try:
+                callback(reason)
+            except Exception:
+                logger.exception("Erro ao executar callback externo de override manual.")

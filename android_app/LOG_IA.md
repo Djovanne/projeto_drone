@@ -2,6 +2,24 @@
 
 Registro técnico das intervenções assistidas por IA no aplicativo Android de ponte TCP / DJI Mobile SDK V5 (Galaxy Note 9 `SM-N9600`, Android 10 / API 29).
 
+- **IA / Plataforma utilizada:** Google Gemini / Google Antigravity (Google DeepMind)
+
+---
+
+## 2026-12-11 — Blindagem contra retomada após Pause/override no RC-N2, Watchdog customizável e logs `PSI3442_WD`
+
+### Alterações realizadas
+- **Trava de segurança `manualOverrideLatched` para botão Pause / sticks físicos / troca de modo no RC-N2:**
+  - `dji/DjiDroneController.kt`: monitora simultaneamente `VirtualStickStateListener` (`onChangeReasonUpdate` para `RC_PAUSE_STOP`, `RC_SWITCH`, `RC_NOT_P_MODE`, `RC_ONE_KEY_GO_HOME`, `RC_LOST`, e `onVirtualStickStateUpdate` para queda de `isVirtualStickEnable` / autoridade `FlightControlAuthority.RC`) e `FlightControllerKey.KeyFlightMode`. Ao detectar pausa ou override físico:
+    1. Zera os sticks e desabilita imediatamente o Virtual Stick (`setVirtualStickAdvancedModeEnabled(false)` + `disableVirtualStick(null)`);
+    2. Ativa `manualOverrideLatched = true`, impedindo que qualquer comando `velocity`, `takeoff` ou `return_to_home` subsequente do PC reabilite o Virtual Stick sozinho;
+    3. Registra no Log de Eventos da tela `[SEGURANÇA] Pausa/override físico no RC-N2 detectado — VirtualStick bloqueado até rearme` e dispara callback imediato para a ponte TCP.
+  - `protocol/DroneProtocol.kt` e `network/BridgeTcpClient.kt`: inclusão dos campos `manual_override`, `manual_override_reason` e `virtual_stick_enabled` em todos os pacotes `TEL (0x02)` e envio imediato de `ACK` de alerta (`command_type="manual_override"`, `detail="rc_pause_pressed"`).
+  - `MainActivity.kt` e `res/layout/activity_main.xml`: adicionado botão explícito **"Rearmar Controle"** (habilitado quando `manualOverrideLatched` está ativo) e diálogo de confirmação de segurança caso o operador inicie nova conexão enquanto travado.
+- **Watchdog customizável na UI e telemetria estruturada no logcat:**
+  - Adicionado campo numérico **Watchdog (ms)** (padrão `1000`, mínimo seguro `200 ms`, persistido em `SharedPreferences`) no card de conexão TCP.
+  - Logs estruturados na tag `PSI3442_WD`: `[WD_RX] dt_ms=<valor> threshold_ms=<valor>` e `[WD_TRIP] elapsed_ms=<valor> threshold_ms=<valor>`.
+
 ---
 
 ## 2026-12-06 — Estabilização Wi-Fi / 20 Hz TEL / Fila `latest-frame-only` e blindagem contra crashes

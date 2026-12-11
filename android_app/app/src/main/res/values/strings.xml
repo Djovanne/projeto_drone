@@ -9,10 +9,14 @@
     <string name="section_connection">Conexão com Estação PC (TCP)</string>
     <string name="hint_pc_ip">IP do PC (ex.: 192.168.137.1)</string>
     <string name="hint_pc_port">Porta TCP</string>
+    <string name="hint_watchdog_ms">Watchdog (ms)</string>
     <string name="default_pc_ip">192.168.137.1</string>
     <string name="default_pc_port">5000</string>
+    <string name="default_watchdog_ms">1000</string>
     <string name="btn_connect">Conectar ao PC</string>
     <string name="btn_disconnect">Desconectar</string>
+    <string name="btn_rearm_control">Rearmar Controle</string>
+    <string name="btn_rearm_control_active">REARMAR CONTROLE (RC-N2 PAUSADO)</string>
     <string name="btn_emergency_local">EMERGÊNCIA LOCAL — HOVER IMEDIATO</string>
     <string name="section_logs">Log de Eventos</string>
     <string name="status_disconnected">Desconectado</string>

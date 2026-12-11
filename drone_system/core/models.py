@@ -72,6 +72,7 @@ class FailureReason(str, Enum):
 
     NONE = "none"
     OPERATOR_ABORT = "operator_abort"
+    MANUAL_OVERRIDE = "manual_override"
     BATTERY_CRITICAL = "battery_critical"
     COMM_LOST = "comm_lost"
     TELEMETRY_STALE = "telemetry_stale"
@@ -176,6 +177,9 @@ class Telemetry:
     flight_state: FlightState
     timestamp: float
     position_valid: bool = True
+    manual_override: bool = False
+    manual_override_reason: str = ""
+    virtual_stick_enabled: Optional[bool] = None
 
     @property
     def position(self) -> Vector3D:

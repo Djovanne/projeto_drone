@@ -9,6 +9,7 @@ import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import br.usp.poli.psi3442.djibridge.dji.DjiDroneController
 import br.usp.poli.psi3442.djibridge.network.BridgeTcpClient
@@ -49,6 +50,8 @@ class BridgeDeviceIntegrationTest {
             onView(withId(R.id.etPcIp)).check(matches(isDisplayed()))
             onView(withId(R.id.etPcPort)).check(matches(isDisplayed()))
             onView(withId(R.id.etPcPort)).check(matches(withText("5000")))
+            onView(withId(R.id.etWatchdogMs)).check(matches(isDisplayed()))
+            onView(withId(R.id.etWatchdogMs)).check(matches(withText("1000")))
             onView(withId(R.id.btnConnectToggle)).check(matches(isDisplayed()))
             onView(withId(R.id.btnEmergency)).check(matches(isDisplayed()))
 
@@ -140,10 +143,11 @@ class BridgeDeviceIntegrationTest {
         serverThread.start()
 
         val droneController = DjiDroneController()
-        val tcpClient = BridgeTcpClient(droneController)
+        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val tcpClient = BridgeTcpClient(appContext, droneController)
 
         try {
-            tcpClient.connect("127.0.0.1", port)
+            tcpClient.connect("127.0.0.1", port, watchdogTimeoutMs = 500L)
 
             assertTrue(
                 "Servidor local não recebeu pacote TEL em 5 s",

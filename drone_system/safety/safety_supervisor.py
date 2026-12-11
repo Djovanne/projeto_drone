@@ -47,6 +47,9 @@ class SafetySupervisor:
 
         self._comm_failure_active = False
         self._comm_failure_reason = ""
+        self._manual_override_active = False
+        self._manual_override_reason = ""
+        self._saw_virtual_stick_enabled = False
         self._out_of_volume_events = 0
         self._obstacle_margin_events = 0
         self._last_status: Optional[SafetyStatus] = None
@@ -103,6 +106,29 @@ class SafetySupervisor:
             self._comm_failure_active = False
             self._comm_failure_reason = ""
 
+    def notify_manual_override(self, reason: str = "rc_pause_pressed") -> None:
+        """Recebe sinalização imediata de Pause/override físico no controle RC-N2."""
+        with self._lock:
+            self._manual_override_active = True
+            self._manual_override_reason = reason
+            cb = self._on_critical_failure
+
+        msg = f"Override manual / Pause no RC-N2 detectado ({reason}); controle bloqueado."
+        logger.error("SafetySupervisor recebeu override manual imediato: %s", msg)
+        if cb is not None:
+            try:
+                # auto_land=False: piloto físico assumiu no RC-N2, o PC não deve disputar pouso
+                cb(FailureReason.MANUAL_OVERRIDE, msg, False)
+            except Exception:
+                logger.exception("Erro ao notificar callback crítico de override manual.")
+
+    def clear_manual_override(self) -> None:
+        """Limpa o estado latched de override manual ao resetar explicitamente a missão."""
+        with self._lock:
+            self._manual_override_active = False
+            self._manual_override_reason = ""
+            self._saw_virtual_stick_enabled = False
+
     def evaluate(
         self,
         telemetry: Optional[Telemetry],
@@ -122,6 +148,9 @@ class SafetySupervisor:
         with self._lock:
             comm_latched = self._comm_failure_active
             comm_reason = self._comm_failure_reason
+            manual_latched = self._manual_override_active
+            manual_reason = self._manual_override_reason
+            saw_vs = self._saw_virtual_stick_enabled
 
         # 1. Comunicação / Watchdog
         if comm_latched or not comm_healthy or connection_state in (
@@ -144,6 +173,40 @@ class SafetySupervisor:
             commands_allowed = False
             if self._config.auto_land_on_critical_failure:
                 requires_auto_land = True
+
+        # 1B. Override manual / botão Pause no RC-N2 ou perda de VirtualStick durante voo ativo
+        vs_lost_in_flight = False
+        if telemetry is not None and telemetry.virtual_stick_enabled is not None:
+            if telemetry.virtual_stick_enabled:
+                with self._lock:
+                    self._saw_virtual_stick_enabled = True
+                    saw_vs = True
+            elif (
+                mission_active
+                and saw_vs
+                and telemetry.flight_state.value in ("FLYING", "HOVERING")
+            ):
+                vs_lost_in_flight = True
+
+        if manual_latched or (telemetry is not None and telemetry.manual_override) or vs_lost_in_flight:
+            detail = (
+                (telemetry.manual_override_reason if telemetry is not None and telemetry.manual_override_reason else "")
+                or manual_reason
+                or ("virtual_stick_disabled" if vs_lost_in_flight else "rc_pause_pressed")
+            )
+            with self._lock:
+                self._manual_override_active = True
+                self._manual_override_reason = detail
+            violations.append(
+                SafetyViolation(
+                    reason=FailureReason.MANUAL_OVERRIDE,
+                    severity=SafetySeverity.CRITICAL,
+                    message=f"Override manual / Pause no RC-N2 detectado ({detail}); missão abortada.",
+                    timestamp=now,
+                )
+            )
+            commands_allowed = False
+            requires_auto_land = False
 
         # 2. Presença, atualidade e validade da telemetria
         if telemetry is None:

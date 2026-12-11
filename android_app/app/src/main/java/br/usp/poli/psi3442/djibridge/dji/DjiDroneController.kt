@@ -13,6 +13,7 @@ import dji.sdk.keyvalue.value.common.Attitude
 import dji.sdk.keyvalue.value.common.ComponentIndexType
 import dji.sdk.keyvalue.value.common.EmptyMsg
 import dji.sdk.keyvalue.value.common.Velocity3D
+import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthority
 import dji.sdk.keyvalue.value.flightcontroller.FlightCoordinateSystem
 import dji.sdk.keyvalue.value.flightcontroller.FlightControlAuthorityChangeReason
 import dji.sdk.keyvalue.value.flightcontroller.FlightMode
@@ -52,6 +53,9 @@ data class TelemetrySnapshot(
     val batteryPct: Double = 0.0,
     val flightState: String = "IDLE",
     val positionValid: Boolean = false,
+    val manualOverride: Boolean = false,
+    val manualOverrideReason: String = "",
+    val virtualStickEnabled: Boolean = false,
     val timestamp: Double = DroneProtocol.nowUnixSeconds(),
 )
 
@@ -82,11 +86,17 @@ class DjiDroneController(
     private val _virtualStickActive = MutableStateFlow(false)
     val virtualStickActive: StateFlow<Boolean> = _virtualStickActive.asStateFlow()
 
+    private val _manualOverrideLatched = MutableStateFlow(false)
+    val manualOverrideLatched: StateFlow<Boolean> = _manualOverrideLatched.asStateFlow()
+
     private val _telemetry = MutableStateFlow(TelemetrySnapshot())
     val telemetry: StateFlow<TelemetrySnapshot> = _telemetry.asStateFlow()
 
     @Volatile
     var onJpegFrame: ((timestampSec: Double, jpegBytes: ByteArray) -> Unit)? = null
+
+    @Volatile
+    var onManualOverride: ((reason: String) -> Unit)? = null
 
     private val isInitialized = AtomicBoolean(false)
     private val isVirtualStickEnabling = AtomicBoolean(false)
@@ -111,6 +121,9 @@ class DjiDroneController(
     private var hasAltitudeUpdate = false
     private var lastVelocityTimestampMs = 0L
     private var emergencyLatched = false
+    private var manualOverrideLatchedInternal = false
+    private var manualOverrideReason = ""
+    private var virtualStickDisableRequestedByApp = false
     private var lastWasFlying = false
 
     private var activeCameraIndex: ComponentIndexType? = null
@@ -119,11 +132,36 @@ class DjiDroneController(
     private val virtualStickListener = object : VirtualStickStateListener {
         override fun onVirtualStickStateUpdate(stickState: VirtualStickState) {
             runCatching {
+                val wasEnabled = _virtualStickActive.value
                 val enabled = stickState.isVirtualStickEnable
+                val owner = stickState.currentFlightControlAuthorityOwner
                 _virtualStickActive.value = enabled
-                if (enabled && !stickState.isVirtualStickAdvancedModeEnabled) {
+
+                val requestedByApp = synchronized(stateLock) { virtualStickDisableRequestedByApp }
+
+                // Se o VirtualStick estava ativo e caiu sem solicitação do app (ex.: botão Pause ou sticks físicos no RC-N2)
+                if (wasEnabled && !enabled && !requestedByApp) {
+                    val ownerName = owner?.name ?: "UNKNOWN"
+                    triggerManualOverride(
+                        reasonTag = "rc_pause_pressed",
+                        detail = "virtual_stick_disabled_owner_$ownerName",
+                    )
+                    return@runCatching
+                }
+
+                // Se a autoridade voltou para o RC físico enquanto o VirtualStick estava sinalizado
+                if (enabled && owner == FlightControlAuthority.RC) {
+                    triggerManualOverride(
+                        reasonTag = "rc_manual_stick",
+                        detail = "authority_owner_RC",
+                    )
+                    return@runCatching
+                }
+
+                if (enabled && !stickState.isVirtualStickAdvancedModeEnabled && !_manualOverrideLatched.value) {
                     VirtualStickManager.getInstance().setVirtualStickAdvancedModeEnabled(true)
                 }
+                publishTelemetrySnapshot()
             }.onFailure {
                 Log.w(TAG, "Erro em onVirtualStickStateUpdate (tratado)", it)
             }
@@ -132,6 +170,23 @@ class DjiDroneController(
         override fun onChangeReasonUpdate(reason: FlightControlAuthorityChangeReason) {
             runCatching {
                 logEvent("VirtualStick autoridade alterada: $reason")
+                val mappedOverrideReason = when (reason) {
+                    FlightControlAuthorityChangeReason.RC_PAUSE_STOP -> "rc_pause_pressed"
+                    FlightControlAuthorityChangeReason.RC_SWITCH -> "rc_mode_switch"
+                    FlightControlAuthorityChangeReason.RC_NOT_P_MODE -> "rc_not_p_mode"
+                    FlightControlAuthorityChangeReason.RC_ONE_KEY_GO_HOME -> "rc_go_home_pressed"
+                    FlightControlAuthorityChangeReason.RC_LOST -> "rc_lost"
+                    FlightControlAuthorityChangeReason.BATTERY_LOW_GO_HOME,
+                    FlightControlAuthorityChangeReason.BATTERY_SUPER_LOW_LANDING,
+                    -> "aircraft_safety_override"
+                    else -> null
+                }
+                if (mappedOverrideReason != null) {
+                    triggerManualOverride(
+                        reasonTag = mappedOverrideReason,
+                        detail = reason.name,
+                    )
+                }
             }.onFailure {
                 Log.w(TAG, "Erro em onChangeReasonUpdate (tratado)", it)
             }
@@ -489,10 +544,31 @@ class DjiDroneController(
                 this,
             ) { _, mode: FlightMode? ->
                 runCatching {
+                    val newMode = mode ?: FlightMode.UNKNOWN
+                    var overrideDetail: String? = null
                     synchronized(stateLock) {
-                        flightMode = mode ?: FlightMode.UNKNOWN
+                        val prevMode = flightMode
+                        flightMode = newMode
+                        val leftVirtualStick = (prevMode == FlightMode.VIRTUAL_STICK || _virtualStickActive.value) &&
+                            newMode != FlightMode.VIRTUAL_STICK &&
+                            newMode != FlightMode.AUTO_TAKE_OFF &&
+                            newMode != FlightMode.AUTO_LANDING &&
+                            newMode != FlightMode.FORCE_LANDING &&
+                            newMode != FlightMode.ATTI_LANDING &&
+                            newMode != FlightMode.UNKNOWN &&
+                            !virtualStickDisableRequestedByApp
+                        if (leftVirtualStick) {
+                            overrideDetail = "flight_mode_${prevMode.name}_to_${newMode.name}"
+                        }
                     }
-                    publishTelemetrySnapshot()
+                    if (overrideDetail != null) {
+                        triggerManualOverride(
+                            reasonTag = "rc_pause_pressed",
+                            detail = overrideDetail!!,
+                        )
+                    } else {
+                        publishTelemetrySnapshot()
+                    }
                 }
             }
         }
@@ -582,6 +658,9 @@ class DjiDroneController(
                 batteryPct = batteryPct,
                 flightState = resolveFlightStateLocked(),
                 positionValid = connected && (hasVelocityUpdate || hasAltitudeUpdate),
+                manualOverride = manualOverrideLatchedInternal,
+                manualOverrideReason = manualOverrideReason,
+                virtualStickEnabled = _virtualStickActive.value && !manualOverrideLatchedInternal,
                 timestamp = DroneProtocol.nowUnixSeconds(),
             )
         }
@@ -594,7 +673,7 @@ class DjiDroneController(
     }
 
     private fun resolveFlightStateLocked(): String {
-        if (emergencyLatched) return "EMERGENCY"
+        if (emergencyLatched || manualOverrideLatchedInternal) return "EMERGENCY"
         return when (flightMode) {
             FlightMode.AUTO_TAKE_OFF -> "TAKING_OFF"
             FlightMode.AUTO_LANDING, FlightMode.FORCE_LANDING, FlightMode.ATTI_LANDING -> "LANDING"
@@ -609,6 +688,67 @@ class DjiDroneController(
         }
     }
 
+    /**
+     * Ativa a trava de segurança de override físico / Pause no controle RC-N2.
+     * Desabilita imediatamente o Virtual Stick, zera comandos e bloqueia qualquer
+     * tentativa do PC de retomar controle (`takeoff`/`velocity`) até rearme explícito na UI.
+     */
+    fun triggerManualOverride(reasonTag: String = "rc_pause_pressed", detail: String = "") {
+        val newlyLatched: Boolean
+        synchronized(stateLock) {
+            newlyLatched = !manualOverrideLatchedInternal
+            manualOverrideLatchedInternal = true
+            manualOverrideReason = reasonTag
+            emergencyLatched = true
+            virtualStickDisableRequestedByApp = true
+        }
+        _manualOverrideLatched.value = true
+        _virtualStickActive.value = false
+        isVirtualStickEnabling.set(false)
+
+        // 1) Zera comandos e desabilita imediatamente o VirtualStick no MSDK V5
+        sendZeroVirtualStick("manual_override:$reasonTag")
+        disableVirtualStickNow()
+
+        // 2) Registra no Log de Eventos e notifica imediatamente a ponte TCP para abortar no PC
+        if (newlyLatched) {
+            val suffix = if (detail.isNotBlank()) " [$detail]" else ""
+            logEvent(
+                "[SEGURANÇA] Pausa/override físico no RC-N2 detectado$suffix — VirtualStick bloqueado até rearme"
+            )
+            publishTelemetrySnapshot()
+            runCatching { onManualOverride?.invoke(reasonTag) }
+        } else {
+            publishTelemetrySnapshot()
+        }
+    }
+
+    /**
+     * Libera explicitamente a trava de override físico após confirmação do operador.
+     */
+    fun rearmControl(source: String = "ui_button") {
+        synchronized(stateLock) {
+            manualOverrideLatchedInternal = false
+            manualOverrideReason = ""
+            emergencyLatched = false
+            virtualStickDisableRequestedByApp = false
+        }
+        _manualOverrideLatched.value = false
+        logEvent("[SEGURANÇA] Controle rearmado ($source) — VirtualStick liberado para próxima missão.")
+        publishTelemetrySnapshot()
+    }
+
+    private fun disableVirtualStickNow() {
+        if (!_isSdkRegistered.value) return
+        runCatching {
+            val vs = VirtualStickManager.getInstance()
+            runCatching { vs.setVirtualStickAdvancedModeEnabled(false) }
+            vs.disableVirtualStick(null)
+        }.onFailure {
+            Log.w(TAG, "Erro ao desabilitar VirtualStick (tratado)", it)
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Comandos de voo vindos do PC (ou botão local de emergência)
     // -------------------------------------------------------------------------
@@ -618,8 +758,15 @@ class DjiDroneController(
             runCatching { onResult(false, "Drone não conectado ao MSDK V5.") }
             return
         }
+        val isOverridden = synchronized(stateLock) { manualOverrideLatchedInternal }
+        if (isOverridden) {
+            logEvent("[SEGURANÇA] Takeoff bloqueado: trava manualOverrideLatched ativa — toque em 'Rearmar Controle'.")
+            runCatching { onResult(false, "manual_override_latched:rc_pause_pressed") }
+            return
+        }
         synchronized(stateLock) {
             emergencyLatched = false
+            virtualStickDisableRequestedByApp = false
         }
         resetLocalOrigin()
         logEvent("Executando decolagem (alvo %.2f m)...".format(targetAltitudeM))
@@ -632,7 +779,9 @@ class DjiDroneController(
                     override fun onSuccess(t: EmptyMsg?) {
                         runCatching {
                             logEvent("Takeoff aceito pelo controlador de voo.")
-                            ensureVirtualStickEnabled()
+                            if (!_manualOverrideLatched.value) {
+                                ensureVirtualStickEnabled()
+                            }
                             onResult(true, "")
                         }.onFailure {
                             Log.w(TAG, "Erro no callback onSuccess de takeoff", it)
@@ -670,9 +819,10 @@ class DjiDroneController(
     fun sendVelocity(vx: Double, vy: Double, vz: Double, yawRateRadPerSec: Double) {
         if (!_isDroneConnected.value) return
         synchronized(stateLock) {
-            if (emergencyLatched) return
+            if (emergencyLatched || manualOverrideLatchedInternal) return
         }
         ensureVirtualStickEnabled()
+        if (_manualOverrideLatched.value) return
 
         val param = VirtualStickFlightControlParam().apply {
             rollPitchCoordinateSystem = FlightCoordinateSystem.GROUND
@@ -697,6 +847,7 @@ class DjiDroneController(
      */
     fun sendZeroVirtualStick(reason: String) {
         if (!_isSdkRegistered.value || !_isDroneConnected.value) return
+        if (_manualOverrideLatched.value && !reason.startsWith("manual_override:")) return
         val zeroParam = VirtualStickFlightControlParam().apply {
             rollPitchCoordinateSystem = FlightCoordinateSystem.GROUND
             rollPitchControlMode = RollPitchControlMode.VELOCITY
@@ -752,11 +903,12 @@ class DjiDroneController(
             return
         }
         logEvent("Iniciando pouso suave (limite PC %.2f m/s)...".format(maxVzMps))
+        synchronized(stateLock) {
+            virtualStickDisableRequestedByApp = true
+        }
         sendZeroVirtualStick("land")
 
-        runCatching {
-            VirtualStickManager.getInstance().disableVirtualStick(null)
-        }
+        disableVirtualStickNow()
 
         runCatching {
             val landKey = KeyTools.createKey(FlightControllerKey.KeyStartAutoLanding)
@@ -795,6 +947,11 @@ class DjiDroneController(
      * O PC comanda a trajetória de retorno em malha fechada via `velocity`.
      */
     fun returnToHome(onResult: (Boolean, String) -> Unit) {
+        if (_manualOverrideLatched.value) {
+            logEvent("[SEGURANÇA] return_to_home bloqueado: trava manualOverrideLatched ativa.")
+            runCatching { onResult(false, "manual_override_latched:rc_pause_pressed") }
+            return
+        }
         logEvent("Comando return_to_home recebido (retorno local sem GNSS via PC).")
         sendZeroVirtualStick("return_to_home_init")
         ensureVirtualStickEnabled()
@@ -802,6 +959,7 @@ class DjiDroneController(
     }
 
     private fun ensureVirtualStickEnabled() {
+        if (_manualOverrideLatched.value) return
         if (_virtualStickActive.value || !_isDroneConnected.value) return
         if (!isVirtualStickEnabling.compareAndSet(false, true)) return
 
@@ -810,6 +968,12 @@ class DjiDroneController(
             vs.enableVirtualStick(object : CommonCallbacks.CompletionCallback {
                 override fun onSuccess() {
                     isVirtualStickEnabling.set(false)
+                    if (_manualOverrideLatched.value) {
+                        // Override físico ocorreu durante o pedido assíncrono — desabilita imediatamente
+                        disableVirtualStickNow()
+                        _virtualStickActive.value = false
+                        return
+                    }
                     vs.setVirtualStickAdvancedModeEnabled(true)
                     _virtualStickActive.value = true
                     logEvent("VirtualStick Advanced Mode habilitado.")

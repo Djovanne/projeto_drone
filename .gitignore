@@ -33,7 +33,9 @@ htmlcov/
 drone_system/build/
 drone_system/dist/
 drone_system/release/
+release_github/
 *.exe
+*.zip
 
 # Logs e saídas de voo/simulação
 drone_system/logs/

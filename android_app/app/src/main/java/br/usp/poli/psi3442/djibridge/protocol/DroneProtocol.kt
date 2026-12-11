@@ -152,6 +152,9 @@ object DroneProtocol {
         flightState: String,
         positionValid: Boolean,
         timestampSec: Double = nowUnixSeconds(),
+        manualOverride: Boolean = false,
+        manualOverrideReason: String = "",
+        virtualStickEnabled: Boolean = false,
     ): JSONObject = JSONObject().apply {
         put("type", "telemetry")
         put("x", x)
@@ -166,6 +169,9 @@ object DroneProtocol {
         put("battery_pct", batteryPct)
         put("flight_state", flightState)
         put("position_valid", positionValid)
+        put("manual_override", manualOverride)
+        put("manual_override_reason", manualOverrideReason)
+        put("virtual_stick_enabled", virtualStickEnabled)
         put("timestamp", timestampSec)
     }
 

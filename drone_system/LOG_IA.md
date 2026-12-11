@@ -2,6 +2,25 @@
 
 Registro técnico das intervenções assistidas por IA na estação de controle Python (PSI3442 — DJI Mini 4 Pro).
 
+- **IA / Plataforma utilizada:** Google Gemini / Google Antigravity (Google DeepMind)
+
+---
+
+## 2026-12-11 — Trava de segurança para Pause/override físico no RC-N2, watchdog 1,0 s / heartbeat 500 ms e pacote de release
+
+### Alterações realizadas
+- **Segurança contra retomada após botão Pause / troca de modo no controle RC-N2:**
+  - `core/models.py`: adicionado `FailureReason.MANUAL_OVERRIDE` e campos opcionais `manual_override`, `manual_override_reason` e `virtual_stick_enabled` em `Telemetry`.
+  - `communication/protocol.py` e `communication/tcp_server.py`: suporte completo à desserialização e detecção imediata (via pacote `TEL` ou alerta `ACK` com `command_type="manual_override"` / `rc_pause_pressed`) acionando callback `on_manual_override`.
+  - `drone/android_bridge/android_bridge_adapter.py`: trava `_manual_override_latched` que bloqueia `takeoff`, `send_velocity_command` e `return_to_home` enquanto o override físico estiver ativo.
+  - `safety/safety_supervisor.py` e `core/mission_manager.py`: ao detectar `manual_override=True` ou queda inesperada de `virtual_stick_enabled` (`True -> False`) durante voo ativo, dispara imediatamente `CRITICAL_FAILURE -> EMERGENCY_ABORT` (`auto_land=False`, sem enviar novos comandos de movimento nem disputar controle com o piloto humano) até reset explícito da missão e rearme no app Android.
+- **Ajuste de tempos de watchdog/heartbeat e instrumentação de link:**
+  - `config/system.yaml` e `release/Estacao_Drone_PSI3442/config/system.yaml`: `network.heartbeat_interval_s: 0.50` (2 Hz em repouso) e `network.watchdog_timeout_s: 1.0`.
+  - `communication/tcp_server.py`: instrumentação leve de temporização (`tx_cmd_ts`, `dt_tx_ms`, `rx_tel_ts`, `dt_rx_ms`, `rtt_est_ms`) com buffer circular e callback `on_link_metric`.
+  - `scripts/test_20min_link.py`: teste CLI de estabilidade de 20 minutos combinando métricas do servidor Python com captura em tempo real de `PSI3442_WD` via ADB logcat em CSV + resumo estatístico (média, p95, máx e total de disparos do watchdog).
+- **Testes automatizados:** adicionados testes unitários e de integração TCP para instrumentação de link, `manual_override` e perda de `virtual_stick_enabled` em `tests/test_safety_supervisor.py` e `tests/test_android_bridge_tcp.py`.
+- **Release final:** regerado `EstacaoDrone.exe` (PyInstaller) e empacotado em `release_github/EstacaoDrone-Windows-Release.zip`.
+
 ---
 
 ## 2026-12-06 — Eliminação de falsos positivos dos watchdogs de 500 ms (`WATCHDOG 500 ms` e `telemetry_stale`)

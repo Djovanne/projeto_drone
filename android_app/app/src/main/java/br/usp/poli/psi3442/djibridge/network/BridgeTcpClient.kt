@@ -47,6 +47,7 @@ data class TcpUiState(
     val statusText: String = "Desconectado",
     val host: String = "",
     val port: Int = 5000,
+    val watchdogTimeoutMs: Long = BridgeTcpClient.DEFAULT_WATCHDOG_TIMEOUT_MS,
     val txTelemetryCount: Long = 0L,
     val txFrameCount: Long = 0L,
     val rxCommandCount: Long = 0L,
@@ -86,6 +87,7 @@ class BridgeTcpClient(
     private val seqCounter = AtomicInteger(0)
     private val lastPcPacketMs = AtomicLong(0L)
     private val watchdogActive = AtomicBoolean(false)
+    private val activeWatchdogTimeoutMs = AtomicLong(DEFAULT_WATCHDOG_TIMEOUT_MS)
 
     private val txTelemetryCount = AtomicLong(0L)
     private val txFrameCount = AtomicLong(0L)
@@ -116,16 +118,24 @@ class BridgeTcpClient(
             TcpConnectionState.WATCHDOG_TIMEOUT,
         )
 
-    fun connect(host: String, port: Int) {
+    fun connect(
+        host: String,
+        port: Int,
+        watchdogTimeoutMs: Long = DEFAULT_WATCHDOG_TIMEOUT_MS,
+    ) {
         disconnect(reason = "reconnect")
 
         val cleanHost = host.trim()
+        val effectiveWatchdogMs = sanitizeWatchdogTimeoutMs(watchdogTimeoutMs)
+        activeWatchdogTimeoutMs.set(effectiveWatchdogMs)
+
         if (cleanHost.isEmpty() || port !in 1..65535) {
             _uiState.value = TcpUiState(
                 state = TcpConnectionState.ERROR,
                 statusText = "IP ou porta inválidos ($cleanHost:$port)",
                 host = cleanHost,
                 port = port,
+                watchdogTimeoutMs = effectiveWatchdogMs,
             )
             return
         }
@@ -138,11 +148,12 @@ class BridgeTcpClient(
 
         _uiState.value = TcpUiState(
             state = TcpConnectionState.CONNECTING,
-            statusText = "Conectando a $cleanHost:$port...",
+            statusText = "Conectando a $cleanHost:$port (WD ${effectiveWatchdogMs} ms)...",
             host = cleanHost,
             port = port,
+            watchdogTimeoutMs = effectiveWatchdogMs,
         )
-        logEvent("Conectando TCP em $cleanHost:$port...")
+        logEvent("Conectando TCP em $cleanHost:$port (Watchdog=${effectiveWatchdogMs} ms)...")
 
         connectionJob = scope.launch {
             var socket: Socket? = null
@@ -182,14 +193,51 @@ class BridgeTcpClient(
 
                 updateUiState(
                     state = TcpConnectionState.CONNECTED,
-                    statusText = "Conectado ($cleanHost:$port)",
+                    statusText = "Conectado ($cleanHost:$port | WD ${effectiveWatchdogMs} ms)",
                     host = cleanHost,
                     port = port,
+                    watchdogTimeoutMs = effectiveWatchdogMs,
                 )
-                logEvent("TCP conectado em $cleanHost:$port (TCP_NODELAY=true, WifiLock ativo).")
+                logEvent(
+                    "TCP conectado em $cleanHost:$port (TCP_NODELAY=true, WifiLock ativo, Watchdog=${effectiveWatchdogMs} ms)."
+                )
 
                 droneController.onJpegFrame = { tsSec, jpegBytes ->
                     localFrameChannel.trySend(tsSec to jpegBytes)
+                }
+
+                // Ao detectar Pause/override físico no RC-N2, envia alerta imediato via ACK + telemetria
+                droneController.onManualOverride = { overrideReason ->
+                    enqueueAck(
+                        targetChannel = localAckChannel,
+                        commandType = "manual_override",
+                        ok = false,
+                        refSeq = 0,
+                        detail = overrideReason,
+                    )
+                    runCatching {
+                        val snap = droneController.currentTelemetry()
+                        localTelemetryChannel.trySend(
+                            DroneProtocol.buildTelemetryJson(
+                                x = snap.x,
+                                y = snap.y,
+                                z = snap.z,
+                                vx = snap.vx,
+                                vy = snap.vy,
+                                vz = snap.vz,
+                                roll = snap.roll,
+                                pitch = snap.pitch,
+                                yaw = snap.yaw,
+                                batteryPct = snap.batteryPct,
+                                flightState = snap.flightState,
+                                positionValid = snap.positionValid,
+                                timestampSec = snap.timestamp,
+                                manualOverride = snap.manualOverride,
+                                manualOverrideReason = snap.manualOverrideReason,
+                                virtualStickEnabled = snap.virtualStickEnabled,
+                            ),
+                        )
+                    }
                 }
 
                 // 1) Produtor de telemetria a 20 Hz exatos (50 ms) — nunca bloqueado pelo vídeo
@@ -212,6 +260,9 @@ class BridgeTcpClient(
                                 flightState = snap.flightState,
                                 positionValid = snap.positionValid,
                                 timestampSec = snap.timestamp,
+                                manualOverride = snap.manualOverride,
+                                manualOverrideReason = snap.manualOverrideReason,
+                                virtualStickEnabled = snap.virtualStickEnabled,
                             )
                             localTelemetryChannel.trySend(json)
                         } catch (ce: CancellationException) {
@@ -321,22 +372,27 @@ class BridgeTcpClient(
                     }
                 }
 
-                // 3) Coroutine de watchdog local de 500 ms (blindada contra exceções)
+                // 3) Coroutine de watchdog local customizável (padrão 1000 ms, blindada contra exceções)
                 val watchdogJob = launch {
                     while (isActive) {
                         try {
                             val elapsedMs = SystemClock.elapsedRealtime() - lastPcPacketMs.get()
-                            if (elapsedMs > WATCHDOG_TIMEOUT_MS) {
-                                droneController.sendZeroVirtualStick("watchdog_500ms")
+                            if (elapsedMs > effectiveWatchdogMs) {
+                                droneController.sendZeroVirtualStick("watchdog_${effectiveWatchdogMs}ms")
                                 if (watchdogActive.compareAndSet(false, true)) {
+                                    Log.w(
+                                        WD_LOG_TAG,
+                                        "[WD_TRIP] elapsed_ms=$elapsedMs threshold_ms=$effectiveWatchdogMs",
+                                    )
                                     logEvent(
-                                        "WATCHDOG 500 ms DISPARADO (sem pacotes do PC há ${elapsedMs} ms) — VirtualStick zerado!"
+                                        "WATCHDOG ${effectiveWatchdogMs} ms DISPARADO (sem pacotes do PC há ${elapsedMs} ms) — VirtualStick zerado!"
                                     )
                                     updateUiState(
                                         state = TcpConnectionState.WATCHDOG_TIMEOUT,
-                                        statusText = "WATCHDOG >500ms! Hover seguro ativo",
+                                        statusText = "WATCHDOG >${effectiveWatchdogMs}ms! Hover seguro ativo",
                                         host = cleanHost,
                                         port = port,
+                                        watchdogTimeoutMs = effectiveWatchdogMs,
                                     )
                                 }
                             }
@@ -353,14 +409,21 @@ class BridgeTcpClient(
                 try {
                     while (isActive) {
                         val packet = DroneProtocol.readPacket(input)
-                        lastPcPacketMs.set(SystemClock.elapsedRealtime())
+                        val nowMs = SystemClock.elapsedRealtime()
+                        val prevMs = lastPcPacketMs.getAndSet(nowMs)
+                        val dtMs = (nowMs - prevMs).coerceAtLeast(0L)
+                        Log.i(
+                            WD_LOG_TAG,
+                            "[WD_RX] dt_ms=$dtMs threshold_ms=$effectiveWatchdogMs",
+                        )
                         if (watchdogActive.compareAndSet(true, false)) {
                             logEvent("Comunicação com PC restabelecida; watchdog normalizado.")
                             updateUiState(
                                 state = TcpConnectionState.CONNECTED,
-                                statusText = "Conectado ($cleanHost:$port)",
+                                statusText = "Conectado ($cleanHost:$port | WD ${effectiveWatchdogMs} ms)",
                                 host = cleanHost,
                                 port = port,
+                                watchdogTimeoutMs = effectiveWatchdogMs,
                             )
                         }
                         handleIncomingPacketSafely(packet, localAckChannel, cleanHost, port)
@@ -391,6 +454,7 @@ class BridgeTcpClient(
             } finally {
                 // Failsafe obrigatório: ao perder o socket, zera imediatamente o VirtualStick e libera WifiLock
                 droneController.onJpegFrame = null
+                droneController.onManualOverride = null
                 runCatching { droneController.sendZeroVirtualStick("tcp_disconnect_or_error") }
                 localAckChannel.close()
                 localTelemetryChannel.close()
@@ -516,6 +580,7 @@ class BridgeTcpClient(
 
     fun disconnect(reason: String = "user_disconnect") {
         droneController.onJpegFrame = null
+        droneController.onManualOverride = null
         runCatching { droneController.sendZeroVirtualStick(reason) }
         closeQuietly(activeSocket)
         activeSocket = null
@@ -601,12 +666,14 @@ class BridgeTcpClient(
         statusText: String,
         host: String,
         port: Int,
+        watchdogTimeoutMs: Long = activeWatchdogTimeoutMs.get(),
     ) {
         _uiState.value = TcpUiState(
             state = state,
             statusText = statusText,
             host = host,
             port = port,
+            watchdogTimeoutMs = watchdogTimeoutMs,
             txTelemetryCount = txTelemetryCount.get(),
             txFrameCount = txFrameCount.get(),
             rxCommandCount = rxCommandCount.get(),
@@ -619,6 +686,7 @@ class BridgeTcpClient(
         _uiState.value = current.copy(
             host = host,
             port = port,
+            watchdogTimeoutMs = activeWatchdogTimeoutMs.get(),
             txTelemetryCount = txTelemetryCount.get(),
             txFrameCount = txFrameCount.get(),
             rxCommandCount = rxCommandCount.get(),
@@ -640,11 +708,21 @@ class BridgeTcpClient(
 
     companion object {
         private const val TAG = "BridgeTcpClient"
+        const val WD_LOG_TAG = "PSI3442_WD"
         private const val WIFI_LOCK_TAG = "PSI3442:DjiBridgeLowLatencyWifiLock"
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val TELEMETRY_PERIOD_MS = 50L // 20 Hz
         private const val ACK_QUEUE_CAPACITY = 32
-        const val WATCHDOG_TIMEOUT_MS = 500L // 0,5 s obrigatório pelo protocolo
+        const val DEFAULT_WATCHDOG_TIMEOUT_MS = 1000L // 1,0 s padrão configurável pela UI
+        const val MIN_WATCHDOG_TIMEOUT_MS = 200L
+        const val WATCHDOG_TIMEOUT_MS = DEFAULT_WATCHDOG_TIMEOUT_MS
         private const val WATCHDOG_CHECK_PERIOD_MS = 50L
+
+        fun sanitizeWatchdogTimeoutMs(rawMs: Long?): Long =
+            if (rawMs == null || rawMs < MIN_WATCHDOG_TIMEOUT_MS) {
+                DEFAULT_WATCHDOG_TIMEOUT_MS
+            } else {
+                rawMs
+            }
     }
 }

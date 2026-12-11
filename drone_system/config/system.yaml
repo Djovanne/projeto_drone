@@ -13,9 +13,9 @@ loop_hz: 10.0
 network:
   host: "0.0.0.0"            # Escuta em todas as interfaces locais (Hotspot Wi-Fi)
   port: 5000                 # Porta TCP única multiplexada (cabeçalho binário 9 bytes)
-  watchdog_timeout_s: 0.5    # Timeout de comunicação/telemetria antes de acionar falha crítica
+  watchdog_timeout_s: 1.0    # Timeout de comunicação/telemetria antes de acionar falha crítica
   connect_timeout_s: 5.0     # Tempo máximo de espera por handshake inicial
-  heartbeat_interval_s: 0.15 # Intervalo de envio de heartbeat PC -> Android (< watchdog_timeout_s)
+  heartbeat_interval_s: 0.50 # Intervalo de envio de heartbeat PC -> Android (2 Hz < watchdog 1,0 s)
   frame_width: 640           # Largura esperada do frame JPEG (calibrar conforme stream real)
   frame_height: 360          # Altura esperada do frame JPEG
 

@@ -8,6 +8,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -87,6 +88,7 @@ class MainActivity : AppCompatActivity() {
         if (intent == null) return
         val extraIp = intent.getStringExtra(EXTRA_PC_IP)?.trim()
         val extraPort = intent.getIntExtra(EXTRA_PC_PORT, -1)
+        val extraWatchdogMs = intent.getLongExtra(EXTRA_WATCHDOG_MS, -1L)
         val autoConnect = intent.getBooleanExtra(EXTRA_AUTO_CONNECT, false)
         if (!extraIp.isNullOrEmpty()) {
             binding.etPcIp.setText(extraIp)
@@ -94,12 +96,19 @@ class MainActivity : AppCompatActivity() {
         if (extraPort in 1..65535) {
             binding.etPcPort.setText(extraPort.toString())
         }
+        if (extraWatchdogMs >= BridgeTcpClient.MIN_WATCHDOG_TIMEOUT_MS) {
+            binding.etWatchdogMs.setText(extraWatchdogMs.toString())
+        }
         if (autoConnect) {
             val ip = binding.etPcIp.text?.toString()?.trim().orEmpty()
             val port = binding.etPcPort.text?.toString()?.trim()?.toIntOrNull() ?: DEFAULT_PORT
+            val watchdogMs = BridgeTcpClient.sanitizeWatchdogTimeoutMs(
+                binding.etWatchdogMs.text?.toString()?.trim()?.toLongOrNull(),
+            )
+            binding.etWatchdogMs.setText(watchdogMs.toString())
             if (ip.isNotEmpty() && port in 1..65535) {
-                saveConnectionPreferences(ip, port)
-                tcpClient.connect(ip, port)
+                saveConnectionPreferences(ip, port, watchdogMs)
+                tcpClient.connect(ip, port, watchdogMs)
             }
         }
     }
@@ -108,14 +117,19 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val savedIp = prefs.getString(KEY_PC_IP, getString(R.string.default_pc_ip))
         val savedPort = prefs.getInt(KEY_PC_PORT, DEFAULT_PORT)
+        val savedWatchdogMs = BridgeTcpClient.sanitizeWatchdogTimeoutMs(
+            prefs.getLong(KEY_WATCHDOG_MS, BridgeTcpClient.DEFAULT_WATCHDOG_TIMEOUT_MS),
+        )
         binding.etPcIp.setText(savedIp)
         binding.etPcPort.setText(savedPort.toString())
+        binding.etWatchdogMs.setText(savedWatchdogMs.toString())
     }
 
-    private fun saveConnectionPreferences(ip: String, port: Int) {
+    private fun saveConnectionPreferences(ip: String, port: Int, watchdogMs: Long) {
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit {
             putString(KEY_PC_IP, ip)
             putInt(KEY_PC_PORT, port)
+            putLong(KEY_WATCHDOG_MS, watchdogMs)
         }
     }
 
@@ -127,6 +141,8 @@ class MainActivity : AppCompatActivity() {
                 val ip = binding.etPcIp.text?.toString()?.trim().orEmpty()
                 val portText = binding.etPcPort.text?.toString()?.trim().orEmpty()
                 val port = portText.toIntOrNull()
+                val rawWatchdogMs = binding.etWatchdogMs.text?.toString()?.trim()?.toLongOrNull()
+                val watchdogMs = BridgeTcpClient.sanitizeWatchdogTimeoutMs(rawWatchdogMs)
 
                 if (ip.isEmpty()) {
                     binding.tilPcIp.error = "Informe o IP do PC"
@@ -139,10 +155,41 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 binding.tilPcPort.error = null
+                binding.tilWatchdogMs.error = null
+                binding.etWatchdogMs.setText(watchdogMs.toString())
 
-                saveConnectionPreferences(ip, port)
-                tcpClient.connect(ip, port)
+                saveConnectionPreferences(ip, port, watchdogMs)
+                if (droneController.manualOverrideLatched.value) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Controle Travado (RC-N2)")
+                        .setMessage(
+                            "Uma pausa ou override físico no controle RC-N2 travou o VirtualStick.\n\n" +
+                                "Confirme que a área está segura e o RC-N2 está no modo Normal (N) " +
+                                "para rearmar o controle ao iniciar esta nova conexão.",
+                        )
+                        .setPositiveButton("Confirmar e Rearmar") { _, _ ->
+                            droneController.rearmControl("new_connection_confirmed")
+                            tcpClient.connect(ip, port, watchdogMs)
+                        }
+                        .setNeutralButton("Conectar Travado") { _, _ ->
+                            tcpClient.connect(ip, port, watchdogMs)
+                        }
+                        .setNegativeButton("Cancelar", null)
+                        .show()
+                } else {
+                    tcpClient.connect(ip, port, watchdogMs)
+                }
             }
+        }
+
+        // Botão explícito de Rearme após Pause / override físico no controle RC-N2
+        binding.btnRearmControl.setOnClickListener {
+            droneController.rearmControl("ui_rearm_button")
+            Toast.makeText(
+                this,
+                "Controle rearmado! VirtualStick liberado para próxima missão.",
+                Toast.LENGTH_SHORT,
+            ).show()
         }
 
         // Botão vermelho de Emergência local — ação imediata em 1 toque sem diálogo de confirmação
@@ -168,6 +215,16 @@ class MainActivity : AppCompatActivity() {
                             else -> R.color.status_warn
                         }
                         binding.tvSdkStatus.setTextColor(ContextCompat.getColor(this@MainActivity, colorRes))
+                    }
+                }
+
+                launch {
+                    droneController.manualOverrideLatched.collect { latched ->
+                        binding.btnRearmControl.isEnabled = latched
+                        binding.btnRearmControl.alpha = if (latched) 1.0f else 0.45f
+                        binding.btnRearmControl.text = getString(
+                            if (latched) R.string.btn_rearm_control_active else R.string.btn_rearm_control,
+                        )
                     }
                 }
 
@@ -215,6 +272,7 @@ class MainActivity : AppCompatActivity() {
                         )
                         binding.etPcIp.isEnabled = !active
                         binding.etPcPort.isEnabled = !active
+                        binding.etWatchdogMs.isEnabled = !active
 
                         binding.tvTelemetrySummary.text = String.format(
                             Locale.US,
@@ -284,10 +342,12 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS_NAME = "psi3442_bridge_prefs"
         private const val KEY_PC_IP = "pc_ip"
         private const val KEY_PC_PORT = "pc_port"
+        private const val KEY_WATCHDOG_MS = "watchdog_ms"
         private const val DEFAULT_PORT = 5000
         private const val MAX_LOG_LINES = 12
         const val EXTRA_PC_IP = "extra_pc_ip"
         const val EXTRA_PC_PORT = "extra_pc_port"
+        const val EXTRA_WATCHDOG_MS = "extra_watchdog_ms"
         const val EXTRA_AUTO_CONNECT = "extra_auto_connect"
     }
 }

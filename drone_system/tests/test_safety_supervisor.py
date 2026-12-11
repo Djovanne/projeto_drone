@@ -148,3 +148,88 @@ def test_safety_comm_failure_callback_and_velocity_clamping() -> None:
     clamped_approach = sup.clamp_velocity_command(fast_cmd, is_approach=True)
     assert clamped_approach.horizontal_speed == pytest.approx(0.15)
     assert clamped_approach.vz == pytest.approx(0.15)
+
+
+def test_safety_manual_override_and_virtual_stick_loss_blocks_commands() -> None:
+    triggered: list[tuple[FailureReason, str, bool]] = []
+    sup = SafetySupervisor(
+        _load_safety_config(),
+        on_critical_failure=lambda r, m, a: triggered.append((r, m, a)),
+    )
+
+    # 1) Telemetria com manual_override=True (Pause no RC-N2) -> falha crítica sem auto-pouso
+    tel_override = Telemetry(
+        x=0.0,
+        y=0.0,
+        z=1.80,
+        vx=0.0,
+        vy=0.0,
+        vz=0.0,
+        roll=0.0,
+        pitch=0.0,
+        yaw=0.0,
+        battery_pct=88.0,
+        flight_state=FlightState.EMERGENCY,
+        timestamp=100.0,
+        position_valid=True,
+        manual_override=True,
+        manual_override_reason="rc_pause_pressed",
+        virtual_stick_enabled=False,
+    )
+    status = sup.evaluate(tel_override, comm_healthy=True, mission_active=True, now_wall_s=100.1)
+    assert status.is_safe is False
+    assert status.commands_allowed is False
+    assert status.requires_auto_land is False
+    assert any(v.reason is FailureReason.MANUAL_OVERRIDE for v in status.violations)
+
+    # 2) Limpa trava e verifica perda de virtual_stick_enabled (True -> False) em voo ativo
+    sup.clear_manual_override()
+    tel_vs_on = Telemetry(
+        x=0.5,
+        y=0.0,
+        z=1.80,
+        vx=0.2,
+        vy=0.0,
+        vz=0.0,
+        roll=0.0,
+        pitch=0.0,
+        yaw=0.0,
+        battery_pct=88.0,
+        flight_state=FlightState.FLYING,
+        timestamp=101.0,
+        position_valid=True,
+        manual_override=False,
+        virtual_stick_enabled=True,
+    )
+    ok_status = sup.evaluate(tel_vs_on, comm_healthy=True, mission_active=True, now_wall_s=101.05)
+    assert ok_status.is_safe is True
+    assert ok_status.commands_allowed is True
+
+    tel_vs_off = Telemetry(
+        x=0.5,
+        y=0.0,
+        z=1.80,
+        vx=0.0,
+        vy=0.0,
+        vz=0.0,
+        roll=0.0,
+        pitch=0.0,
+        yaw=0.0,
+        battery_pct=88.0,
+        flight_state=FlightState.HOVERING,
+        timestamp=101.1,
+        position_valid=True,
+        manual_override=False,
+        virtual_stick_enabled=False,
+    )
+    lost_status = sup.evaluate(tel_vs_off, comm_healthy=True, mission_active=True, now_wall_s=101.15)
+    assert lost_status.is_safe is False
+    assert lost_status.commands_allowed is False
+    assert lost_status.requires_auto_land is False
+    assert any(v.reason is FailureReason.MANUAL_OVERRIDE for v in lost_status.violations)
+
+    # Callback imediato também sinaliza MANUAL_OVERRIDE com auto_land=False
+    sup.notify_manual_override("rc_pause_pressed")
+    assert len(triggered) == 1
+    assert triggered[0][0] is FailureReason.MANUAL_OVERRIDE
+    assert triggered[0][2] is False

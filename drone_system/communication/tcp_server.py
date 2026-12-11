@@ -9,6 +9,7 @@ Características principais:
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import replace
 import logging
 import select
@@ -75,11 +76,16 @@ class DroneTCPServer:
         on_watchdog_timeout: Optional[Callable[[str], None]] = None,
         on_disconnect: Optional[Callable[[str], None]] = None,
         announce_console: bool = True,
+        on_link_metric: Optional[Callable[[dict[str, Any]], None]] = None,
+        metrics_buffer_size: int = 4096,
+        on_manual_override: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._config = config
         self._on_watchdog_timeout = on_watchdog_timeout
         self._on_disconnect = on_disconnect
         self._announce_console = announce_console
+        self._on_link_metric = on_link_metric
+        self._on_manual_override = on_manual_override
 
         self._server_socket: Optional[socket.socket] = None
         self._client_socket: Optional[socket.socket] = None
@@ -103,6 +109,19 @@ class DroneTCPServer:
         self._consecutive_send_timeouts: int = 0
         self._watchdog_triggered: bool = False
         self._had_telemetry: bool = False
+        self._manual_override_reported: bool = False
+
+        # Instrumentação leve de temporização de envio (PC -> Android) e recepção (Android -> PC)
+        self._metrics_buffer: deque[dict[str, Any]] = deque(maxlen=max(64, int(metrics_buffer_size)))
+        self._last_tx_mono: Optional[float] = None
+        self._last_tx_wall: Optional[float] = None
+        self._last_dt_tx_ms: Optional[float] = None
+        self._last_rx_mono: Optional[float] = None
+        self._last_rx_wall: Optional[float] = None
+        self._last_dt_rx_ms: Optional[float] = None
+        self._last_rtt_est_ms: Optional[float] = None
+        self._total_tx_pc: int = 0
+        self._total_rx_pc: int = 0
 
         self._accept_thread: Optional[threading.Thread] = None
         self._recv_thread: Optional[threading.Thread] = None
@@ -137,6 +156,37 @@ class DroneTCPServer:
         """Atualiza o callback acionado em queda inesperada do socket."""
         with self._state_lock:
             self._on_disconnect = callback
+
+    def set_metrics_callback(self, callback: Optional[Callable[[dict[str, Any]], None]]) -> None:
+        """Atualiza callback leve acionado em cada envio TX e recepção RX (TEL/ACK)."""
+        with self._state_lock:
+            self._on_link_metric = callback
+
+    def set_manual_override_callback(self, callback: Optional[Callable[[str], None]]) -> None:
+        """Atualiza callback acionado imediatamente ao receber sinal de override/Pause do RC-N2."""
+        with self._state_lock:
+            self._on_manual_override = callback
+
+    def get_metrics_snapshot(self) -> dict[str, Any]:
+        """Retorna instantâneo thread-safe das métricas de temporização do link TCP."""
+        with self._state_lock:
+            return {
+                "tx_cmd_ts": self._last_tx_wall,
+                "dt_tx_ms": self._last_dt_tx_ms,
+                "rx_tel_ts": self._last_rx_wall,
+                "dt_rx_ms": self._last_dt_rx_ms,
+                "rtt_est_ms": self._last_rtt_est_ms,
+                "total_tx_pc": self._total_tx_pc,
+                "total_rx_pc": self._total_rx_pc,
+            }
+
+    def get_recent_metrics(self, limit: Optional[int] = None) -> list[dict[str, Any]]:
+        """Retorna cópia do buffer circular de eventos de métrica TX/RX."""
+        with self._state_lock:
+            items = list(self._metrics_buffer)
+        if limit is not None and limit >= 0:
+            return items[-limit:]
+        return items
 
     # ------------------------------------------------------------------
     # Ciclo de vida do servidor
@@ -303,7 +353,6 @@ class DroneTCPServer:
             try:
                 sock.sendall(raw)
                 self._consecutive_send_timeouts = 0
-                return True
             except socket.timeout as exc:
                 self._consecutive_send_timeouts += 1
                 logger.warning(
@@ -327,6 +376,9 @@ class DroneTCPServer:
                     expected_sock=sock,
                 )
                 return False
+
+        self._record_tx_metric(msg_type=msg_type, seq=seq)
+        return True
 
     # ------------------------------------------------------------------
     # Loops internos (threads)
@@ -386,6 +438,17 @@ class DroneTCPServer:
                 self._consecutive_send_timeouts = 0
                 self._watchdog_triggered = False
                 self._had_telemetry = False
+                self._manual_override_reported = False
+                self._last_tx_mono = None
+                self._last_tx_wall = None
+                self._last_dt_tx_ms = None
+                self._last_rx_mono = None
+                self._last_rx_wall = None
+                self._last_dt_rx_ms = None
+                self._last_rtt_est_ms = None
+                self._total_tx_pc = 0
+                self._total_rx_pc = 0
+                self._metrics_buffer.clear()
 
             logger.info("Cliente Android conectado via TCP: %s:%d", addr[0], addr[1])
             if self._announce_console and sys.stdout is not None:
@@ -483,6 +546,8 @@ class DroneTCPServer:
             now_mono = time.monotonic()
             now_wall = time.time()
             local_telemetry = replace(telemetry, timestamp=now_wall)
+            override_cb: Optional[Callable[[str], None]] = None
+            override_reason: Optional[str] = None
             with self._state_lock:
                 self._latest_telemetry = local_telemetry
                 self._last_telemetry_monotonic = now_mono
@@ -491,6 +556,22 @@ class DroneTCPServer:
                     logger.info("Telemetria restabelecida; watchdog normalizado.")
                 self._watchdog_triggered = False
                 self._connection_state = ConnectionState.CONNECTED
+
+                if local_telemetry.manual_override:
+                    if not self._manual_override_reported:
+                        self._manual_override_reported = True
+                        override_cb = self._on_manual_override
+                        override_reason = local_telemetry.manual_override_reason or "rc_pause_pressed"
+                else:
+                    self._manual_override_reported = False
+
+            self._record_rx_metric(msg_type=packet.msg_type, seq=packet.seq, now_mono=now_mono, now_wall=now_wall)
+
+            if override_cb is not None and override_reason is not None:
+                try:
+                    override_cb(override_reason)
+                except Exception:
+                    logger.exception("Erro no callback de override manual (TEL).")
 
         elif packet.msg_type is MsgType.IMG:
             try:
@@ -527,6 +608,8 @@ class DroneTCPServer:
             now_mono = time.monotonic()
             now_wall = time.time()
             if msg_kind in ("ack", "heartbeat"):
+                ack_override_cb: Optional[Callable[[str], None]] = None
+                ack_override_reason: Optional[str] = None
                 with self._state_lock:
                     self._last_telemetry_monotonic = now_mono
                     if self._latest_telemetry is not None and self._had_telemetry:
@@ -537,11 +620,117 @@ class DroneTCPServer:
                     self._connection_state = ConnectionState.CONNECTED
                     if msg_kind == "ack":
                         self._last_ack = data
+                        cmd_type = str(data.get("command_type", "")).lower()
+                        detail = str(data.get("detail", ""))
+                        if cmd_type == "manual_override" or "rc_pause_pressed" in detail.lower():
+                            if self._latest_telemetry is not None:
+                                self._latest_telemetry = replace(
+                                    self._latest_telemetry,
+                                    manual_override=True,
+                                    manual_override_reason=detail or "rc_pause_pressed",
+                                    virtual_stick_enabled=False,
+                                )
+                            if not self._manual_override_reported:
+                                self._manual_override_reported = True
+                                ack_override_cb = self._on_manual_override
+                                ack_override_reason = detail or "rc_pause_pressed"
 
                 if msg_kind == "ack":
                     logger.debug("ACK recebido: %s", data)
                 else:
                     logger.debug("Heartbeat recebido do Android (ts=%.3f).", data["timestamp"])
+
+                self._record_rx_metric(
+                    msg_type=packet.msg_type,
+                    seq=packet.seq,
+                    now_mono=now_mono,
+                    now_wall=now_wall,
+                )
+
+                if ack_override_cb is not None and ack_override_reason is not None:
+                    try:
+                        ack_override_cb(ack_override_reason)
+                    except Exception:
+                        logger.exception("Erro no callback de override manual (ACK).")
+
+    def _record_tx_metric(self, *, msg_type: MsgType, seq: int) -> None:
+        now_mono = time.monotonic()
+        now_wall = time.time()
+        with self._state_lock:
+            dt_tx_ms = (
+                (now_mono - self._last_tx_mono) * 1000.0
+                if self._last_tx_mono is not None
+                else None
+            )
+            self._last_tx_mono = now_mono
+            self._last_tx_wall = now_wall
+            self._last_dt_tx_ms = dt_tx_ms
+            self._total_tx_pc += 1
+            event: dict[str, Any] = {
+                "direction": "tx",
+                "msg_type": msg_type.name,
+                "seq": int(seq),
+                "tx_cmd_ts": now_wall,
+                "dt_tx_ms": dt_tx_ms,
+                "rx_tel_ts": self._last_rx_wall,
+                "dt_rx_ms": self._last_dt_rx_ms,
+                "rtt_est_ms": self._last_rtt_est_ms,
+                "total_tx_pc": self._total_tx_pc,
+                "total_rx_pc": self._total_rx_pc,
+            }
+            self._metrics_buffer.append(event)
+            cb = self._on_link_metric
+
+        if cb is not None:
+            try:
+                cb(dict(event))
+            except Exception:
+                logger.exception("Erro no callback de métricas TX.")
+
+    def _record_rx_metric(
+        self,
+        *,
+        msg_type: MsgType,
+        seq: int,
+        now_mono: float,
+        now_wall: float,
+    ) -> None:
+        with self._state_lock:
+            dt_rx_ms = (
+                (now_mono - self._last_rx_mono) * 1000.0
+                if self._last_rx_mono is not None
+                else None
+            )
+            rtt_est_ms = (
+                max(0.0, (now_mono - self._last_tx_mono) * 1000.0)
+                if self._last_tx_mono is not None
+                else None
+            )
+            self._last_rx_mono = now_mono
+            self._last_rx_wall = now_wall
+            self._last_dt_rx_ms = dt_rx_ms
+            self._last_rtt_est_ms = rtt_est_ms
+            self._total_rx_pc += 1
+            event: dict[str, Any] = {
+                "direction": "rx",
+                "msg_type": msg_type.name,
+                "seq": int(seq),
+                "tx_cmd_ts": self._last_tx_wall,
+                "dt_tx_ms": self._last_dt_tx_ms,
+                "rx_tel_ts": now_wall,
+                "dt_rx_ms": dt_rx_ms,
+                "rtt_est_ms": rtt_est_ms,
+                "total_tx_pc": self._total_tx_pc,
+                "total_rx_pc": self._total_rx_pc,
+            }
+            self._metrics_buffer.append(event)
+            cb = self._on_link_metric
+
+        if cb is not None:
+            try:
+                cb(dict(event))
+            except Exception:
+                logger.exception("Erro no callback de métricas RX.")
 
     def _monitor_loop(self) -> None:
         hb_interval = float(self._config.heartbeat_interval_s)

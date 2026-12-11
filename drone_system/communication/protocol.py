@@ -276,7 +276,7 @@ def build_ack_message(
 
 def build_telemetry_message(telemetry: Telemetry) -> dict[str, Any]:
     """Converte um `Telemetry` em dicionário serializável no protocolo JSON."""
-    return {
+    payload: dict[str, Any] = {
         "type": "telemetry",
         "x": float(telemetry.x),
         "y": float(telemetry.y),
@@ -290,8 +290,13 @@ def build_telemetry_message(telemetry: Telemetry) -> dict[str, Any]:
         "battery_pct": float(telemetry.battery_pct),
         "flight_state": telemetry.flight_state.value,
         "position_valid": bool(telemetry.position_valid),
+        "manual_override": bool(telemetry.manual_override),
+        "manual_override_reason": str(telemetry.manual_override_reason),
         "timestamp": float(telemetry.timestamp),
     }
+    if telemetry.virtual_stick_enabled is not None:
+        payload["virtual_stick_enabled"] = bool(telemetry.virtual_stick_enabled)
+    return payload
 
 
 def parse_telemetry_dict(data: Mapping[str, Any]) -> Telemetry:
@@ -329,6 +334,19 @@ def parse_telemetry_dict(data: Mapping[str, Any]) -> Telemetry:
     if not isinstance(pos_valid_raw, bool):
         raise ProtocolError("Campo 'position_valid' deve ser booleano.")
 
+    manual_override_raw = data.get("manual_override", False)
+    if not isinstance(manual_override_raw, bool):
+        raise ProtocolError("Campo 'manual_override' deve ser booleano.")
+
+    manual_override_reason_raw = data.get("manual_override_reason", "")
+    manual_override_reason = (
+        str(manual_override_reason_raw) if manual_override_reason_raw is not None else ""
+    )
+
+    vs_raw = data.get("virtual_stick_enabled", None)
+    if vs_raw is not None and not isinstance(vs_raw, bool):
+        raise ProtocolError("Campo 'virtual_stick_enabled' deve ser booleano ou nulo.")
+
     return Telemetry(
         x=values["x"],
         y=values["y"],
@@ -343,4 +361,7 @@ def parse_telemetry_dict(data: Mapping[str, Any]) -> Telemetry:
         flight_state=flight_state,
         timestamp=values["timestamp"],
         position_valid=pos_valid_raw,
+        manual_override=manual_override_raw,
+        manual_override_reason=manual_override_reason,
+        virtual_stick_enabled=vs_raw,
     )
